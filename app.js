@@ -1,0 +1,1868 @@
+const APP_VERSION = "v4";
+const STORAGE_KEY_CONSENT = "record_shelf_consent_v4";
+const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v4";
+const STORAGE_KEY_SERVICE = "record_shelf_service_v4";
+const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v4";
+const STORAGE_KEY_ACTIVE_SHELF = "record_shelf_active_shelf_v2";
+const STORAGE_KEY_THEME = "record_shelf_theme_v1";
+const STORAGE_KEY_SEARCH_OPEN = "record_shelf_search_open_v3";
+
+const PRESET_SERVICES = [
+  { id: "spotify", name: "Spotify", template: "https://open.spotify.com/search/{query}" },
+  { id: "apple", name: "Apple Music", template: "https://music.apple.com/jp/search?term={query}" },
+  { id: "youtube", name: "YouTube Music", template: "https://music.youtube.com/search?q={query}" },
+  { id: "amazon", name: "Amazon Music", template: "https://music.amazon.co.jp/search/{query}" },
+  { id: "line", name: "LINE MUSIC", template: "https://music.line.me/search?q={query}" },
+  { id: "soundcloud", name: "SoundCloud", template: "https://soundcloud.com/search?q={query}" }
+];
+
+// DOM要素
+const themeSelect = document.getElementById("themeSelect");
+const serviceSelect = document.getElementById("serviceSelect");
+const hamburgerBtn = document.getElementById("hamburgerBtn");
+const closeDrawerBtn = document.getElementById("closeDrawerBtn");
+const menuBackdrop = document.getElementById("menuBackdrop");
+const menuDrawer = document.getElementById("menuDrawer");
+
+const openServiceModalBtn = document.getElementById("openServiceModalBtn");
+const toggleSearchPanelBtn = document.getElementById("toggleSearchPanelBtn");
+const searchPanel = document.getElementById("searchPanel");
+const addShelfBtn = document.getElementById("addShelfBtn");
+const openBackupModalBtn = document.getElementById("openBackupModalBtn");
+const openPolicyModalBtn = document.getElementById("openPolicyModalBtn");
+const renameShelfBtn = document.getElementById("renameShelfBtn");
+const deleteShelfBtn = document.getElementById("deleteShelfBtn");
+const shelfTabs = document.getElementById("shelfTabs");
+
+const moveModeBanner = document.getElementById("moveModeBanner");
+const moveModeTitle = document.getElementById("moveModeTitle");
+const moveModeDesc = document.getElementById("moveModeDesc");
+const cancelMoveModeBtn = document.getElementById("cancelMoveModeBtn");
+
+const searchModeSelect = document.getElementById("searchModeSelect");
+const searchInput = document.getElementById("searchInput");
+const searchBtn = document.getElementById("searchBtn");
+const filterBar = document.getElementById("filterBar");
+const typeFilterButtons = document.getElementById("typeFilterButtons");
+const searchSortSelect = document.getElementById("searchSortSelect");
+const statusText = document.getElementById("statusText");
+const searchResults = document.getElementById("searchResults");
+const loadMoreWrapper = document.getElementById("loadMoreWrapper");
+const loadMoreBtn = document.getElementById("loadMoreBtn");
+const shelfBody = document.getElementById("shelfBody");
+
+// 初回同意＆Safari注意モーダル関連
+const consentModal = document.getElementById("consentModal");
+const consentSafariNotice = document.getElementById("consentSafariNotice");
+const consentAgreeCheck = document.getElementById("consentAgreeCheck");
+const consentDeclinedMsg = document.getElementById("consentDeclinedMsg");
+const declineConsentBtn = document.getElementById("declineConsentBtn");
+const acceptConsentBtn = document.getElementById("acceptConsentBtn");
+
+const safariNoticeModal = document.getElementById("safariNoticeModal");
+const closeSafariNoticeBackdrop = document.getElementById("closeSafariNoticeBackdrop");
+const closeSafariNoticeBtn = document.getElementById("closeSafariNoticeBtn");
+const suppressSafariNoticeCheck = document.getElementById("suppressSafariNoticeCheck");
+
+// 新規手動登録モーダル関連
+const customModal = document.getElementById("customModal");
+const openCustomModalBtn = document.getElementById("openCustomModalBtn");
+const closeCustomBackdrop = document.getElementById("closeCustomBackdrop");
+const cancelCustomBtn = document.getElementById("cancelCustomBtn");
+const customForm = document.getElementById("customForm");
+const customTitleInput = document.getElementById("customTitle");
+const customArtistInput = document.getElementById("customArtist");
+const customUrlInput = document.getElementById("customUrlInput");
+const customAspectSelect = document.getElementById("customAspectSelect");
+const customImageInput = document.getElementById("customImage");
+const customPreview = document.getElementById("customPreview");
+
+// 既存アイテム編集モーダル関連
+const editModal = document.getElementById("editModal");
+const closeEditBackdrop = document.getElementById("closeEditBackdrop");
+const cancelEditBtn = document.getElementById("cancelEditBtn");
+const editForm = document.getElementById("editForm");
+const editItemIdInput = document.getElementById("editItemId");
+const editTitleInput = document.getElementById("editTitle");
+const editArtistInput = document.getElementById("editArtist");
+const editCustomUrlInput = document.getElementById("editCustomUrlInput");
+const editAspectSelect = document.getElementById("editAspectSelect");
+const editShelfGroup = document.getElementById("editShelfGroup");
+const editShelfSelect = document.getElementById("editShelfSelect");
+const editImageInput = document.getElementById("editImage");
+const editPreview = document.getElementById("editPreview");
+const clearEditImageBtn = document.getElementById("clearEditImageBtn");
+
+// タッチ操作向けアクションシート関連
+const actionSheetModal = document.getElementById("actionSheetModal");
+const closeActionSheetBackdrop = document.getElementById("closeActionSheetBackdrop");
+const closeActionSheetBtn = document.getElementById("closeActionSheetBtn");
+const actionSheetSubtitle = document.getElementById("actionSheetSubtitle");
+const sheetOpenLinkBtn = document.getElementById("sheetOpenLinkBtn");
+const sheetMoveBtn = document.getElementById("sheetMoveBtn");
+const sheetEditBtn = document.getElementById("sheetEditBtn");
+const sheetDeleteBtn = document.getElementById("sheetDeleteBtn");
+
+// 再生先サブスク追加・管理モーダル関連
+const serviceModal = document.getElementById("serviceModal");
+const closeServiceBackdrop = document.getElementById("closeServiceBackdrop");
+const closeServiceBtn = document.getElementById("closeServiceBtn");
+const addServiceForm = document.getElementById("addServiceForm");
+const newServiceNameInput = document.getElementById("newServiceName");
+const newServiceTemplateInput = document.getElementById("newServiceTemplate");
+const customServiceList = document.getElementById("customServiceList");
+
+// バックアップ・DB削除モーダル関連
+const backupModal = document.getElementById("backupModal");
+const closeBackupBackdrop = document.getElementById("closeBackupBackdrop");
+const closeBackupBtn = document.getElementById("closeBackupBtn");
+const backupStats = document.getElementById("backupStats");
+const exportJsonBtn = document.getElementById("exportJsonBtn");
+const importModeSelect = document.getElementById("importModeSelect");
+const importJsonInput = document.getElementById("importJsonInput");
+const importStatus = document.getElementById("importStatus");
+const resetDbBtn = document.getElementById("resetDbBtn");
+
+// アプリ状態
+let shelves = [];
+let activeShelfId = null;
+let currentItems = [];
+let activeObjectUrls = [];
+let customServices = [];
+let actionSheetTargetItem = null;
+let movingSourceItemId = null;
+let isAppBooted = false;
+
+// 検索状態
+const SEARCH_LIMIT = 20;
+const searchCache = new Map();
+let lastQuery = "";
+let lastSearchMode = "all";
+let searchOffset = 0;
+let searchTotalCount = 0;
+let fetchedGroups = [];
+let selectedTypeFilter = "ALL";
+let selectedSortOrder = "relevance";
+
+// ドラッグ＆ドロップ・タッチ・編集状態
+let draggedItemId = null;
+let isDragging = false;
+let clearLocalImageFlag = false;
+
+// Safari ブラウザ判定（iOS / iPadOS / macOS Safari）
+function isSafariBrowser() {
+  const ua = navigator.userAgent || "";
+  const isAppleWebKit = /Safari/i.test(ua) && /AppleWebKit/i.test(ua);
+  const isOtherBrowser = /Chrome|CriOS|Chromium|Edg|EdgiOS|OPR|OPT|FxiOS|Firefox|SamsungBrowser/i.test(ua);
+  return isAppleWebKit && !isOtherBrowser;
+}
+
+// URL安全性チェック（http / https のみ許可）
+function sanitizeHttpUrl(raw) {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// 縦横比のサニタイズ＆画像自然比率計算
+function sanitizeAspectRatio(raw) {
+  if (!raw || raw === "auto") return "auto";
+  const str = String(raw).trim();
+  if (/^\d+(\.\d+)?\s*\/\s*\d+(\.\d+)?$/.test(str)) {
+    return str.replace(/\s+/g, "");
+  }
+  return "auto";
+}
+
+function clampAspectRatio(width, height) {
+  if (!width || !height || width <= 0 || height <= 0) return "1/1";
+  const ratio = width / height;
+  const clamped = Math.min(Math.max(ratio, 0.55), 1.8);
+  return `${clamped.toFixed(3)}/1`;
+}
+
+function detectImageAspectFromFile(file) {
+  return new Promise((resolve) => {
+    if (!(file instanceof Blob)) {
+      resolve("1/1");
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const aspect = clampAspectRatio(img.naturalWidth, img.naturalHeight);
+      URL.revokeObjectURL(url);
+      resolve(aspect);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve("1/1");
+    };
+    img.src = url;
+  });
+}
+
+// 位置移動モード制御（長押し・アクションシートから起動）
+function enterMoveMode(itemId) {
+  const item = currentItems.find((it) => it.id === itemId);
+  if (!item) return;
+  movingSourceItemId = itemId;
+  moveModeTitle.textContent = `「${item.title}」を移動中`;
+  moveModeDesc.textContent = "移動したい位置のジャケットをタップしてください。";
+  moveModeBanner.classList.remove("hidden");
+  renderShelf();
+}
+
+function exitMoveMode() {
+  if (!movingSourceItemId) return;
+  movingSourceItemId = null;
+  moveModeBanner.classList.add("hidden");
+  renderShelf();
+}
+
+cancelMoveModeBtn.addEventListener("click", () => {
+  exitMoveMode();
+});
+
+// ハンバーガーメニュー開閉制御
+function setDrawerOpen(open) {
+  if (open) {
+    menuDrawer.classList.add("open");
+    menuBackdrop.classList.add("open");
+    menuBackdrop.classList.remove("hidden");
+    hamburgerBtn.setAttribute("aria-expanded", "true");
+  } else {
+    menuDrawer.classList.remove("open");
+    menuBackdrop.classList.remove("open");
+    menuBackdrop.classList.add("hidden");
+    hamburgerBtn.setAttribute("aria-expanded", "false");
+  }
+}
+
+// カスタム再生先サービスの読み込み・描画
+function loadCustomServices() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_CUSTOM_SERVICES);
+    const parsed = raw ? JSON.parse(raw) : [];
+    customServices = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    customServices = [];
+  }
+}
+
+function saveCustomServices() {
+  localStorage.setItem(STORAGE_KEY_CUSTOM_SERVICES, JSON.stringify(customServices));
+}
+
+function getAllServices() {
+  return [...PRESET_SERVICES, ...customServices];
+}
+
+function renderServiceSelect() {
+  const all = getAllServices();
+  const savedId = localStorage.getItem(STORAGE_KEY_SERVICE) || "spotify";
+  serviceSelect.innerHTML = "";
+  all.forEach((srv) => {
+    const opt = document.createElement("option");
+    opt.value = srv.id;
+    opt.textContent = srv.name;
+    serviceSelect.appendChild(opt);
+  });
+  if (all.some((s) => s.id === savedId)) {
+    serviceSelect.value = savedId;
+  } else {
+    serviceSelect.value = all[0].id;
+    localStorage.setItem(STORAGE_KEY_SERVICE, serviceSelect.value);
+  }
+}
+
+function renderCustomServiceList() {
+  customServiceList.innerHTML = "";
+  if (customServices.length === 0) {
+    customServiceList.innerHTML = `<div class="custom-service-url">追加されたカスタム再生先はありません。</div>`;
+    return;
+  }
+  customServices.forEach((srv) => {
+    const row = document.createElement("div");
+    row.className = "custom-service-item";
+    row.innerHTML = `
+      <div style="min-width:0;">
+        <div><strong>${escapeHtml(srv.name)}</strong></div>
+        <div class="custom-service-url">${escapeHtml(srv.template)}</div>
+      </div>
+    `;
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn-ghost btn-danger";
+    delBtn.textContent = "削除";
+    delBtn.addEventListener("click", () => {
+      customServices = customServices.filter((c) => c.id !== srv.id);
+      saveCustomServices();
+      renderServiceSelect();
+      renderCustomServiceList();
+    });
+    row.appendChild(delBtn);
+    customServiceList.appendChild(row);
+  });
+}
+
+// テーマ適用
+function applyTheme(theme) {
+  if (theme === "light") {
+    document.documentElement.setAttribute("data-theme", "light");
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+  }
+}
+
+// 検索パネル開閉適用
+function applySearchPanelState(isOpen) {
+  if (isOpen) {
+    searchPanel.classList.remove("collapsed");
+    toggleSearchPanelBtn.textContent = "検索を閉じる";
+    toggleSearchPanelBtn.setAttribute("aria-expanded", "true");
+  } else {
+    searchPanel.classList.add("collapsed");
+    toggleSearchPanelBtn.textContent = "＋ 曲を追加・検索";
+    toggleSearchPanelBtn.setAttribute("aria-expanded", "false");
+  }
+}
+
+// 初期データ（DB空時・初期化時）
+async function seedInitialDataIfEmpty() {
+  shelves = await dbGetAll(STORE_SHELVES);
+
+  if (shelves.length === 0) {
+    const defaultShelf = {
+      id: "shelf-" + Date.now(),
+      name: "マイコレクション",
+      createdAt: Date.now()
+    };
+    await dbPut(STORE_SHELVES, defaultShelf);
+    shelves = [defaultShelf];
+
+    await dbPut(STORE_ITEMS, {
+      id: "item-" + Date.now() + "-1",
+      shelfId: defaultShelf.id,
+      releaseGroupId: "aa997ea0-2936-40bd-884d-3af8a0e064dc",
+      title: "Random Access Memories",
+      artist: "Daft Punk",
+      coverUrl: "https://coverartarchive.org/release-group/aa997ea0-2936-40bd-884d-3af8a0e064dc/front-250",
+      customUrl: null,
+      aspectRatio: "auto",
+      imageBlob: null,
+      order: 0,
+      createdAt: Date.now()
+    });
+    await dbPut(STORE_ITEMS, {
+      id: "item-" + Date.now() + "-2",
+      shelfId: defaultShelf.id,
+      releaseGroupId: "9162580e-5df4-32de-80cc-f45a8d8a9b1d",
+      title: "Abbey Road",
+      artist: "The Beatles",
+      coverUrl: "https://coverartarchive.org/release-group/9162580e-5df4-32de-80cc-f45a8d8a9b1d/front-250",
+      customUrl: null,
+      aspectRatio: "auto",
+      imageBlob: null,
+      order: 1,
+      createdAt: Date.now() - 1000
+    });
+  } else {
+    shelves.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  }
+
+  const savedShelfId = localStorage.getItem(STORAGE_KEY_ACTIVE_SHELF);
+  activeShelfId = shelves.some((s) => s.id === savedShelfId)
+    ? savedShelfId
+    : shelves[0].id;
+}
+
+// 初回同意モーダル制御
+function showConsentModal(alreadyConsented) {
+  consentDeclinedMsg.textContent = "";
+  if (isSafariBrowser()) {
+    consentSafariNotice.classList.remove("hidden");
+  } else {
+    consentSafariNotice.classList.add("hidden");
+  }
+
+  if (alreadyConsented) {
+    consentAgreeCheck.checked = true;
+    acceptConsentBtn.disabled = false;
+    acceptConsentBtn.textContent = "閉じる";
+    declineConsentBtn.classList.add("hidden");
+  } else {
+    consentAgreeCheck.checked = false;
+    acceptConsentBtn.disabled = true;
+    acceptConsentBtn.textContent = "同意して始める";
+    declineConsentBtn.classList.remove("hidden");
+  }
+
+  consentModal.classList.remove("hidden");
+}
+
+consentAgreeCheck.addEventListener("change", () => {
+  acceptConsentBtn.disabled = !consentAgreeCheck.checked;
+  if (consentAgreeCheck.checked) {
+    consentDeclinedMsg.textContent = "";
+  }
+});
+
+declineConsentBtn.addEventListener("click", () => {
+  consentDeclinedMsg.textContent = "ローカルDBの構築およびポリシーに同意いただけない場合、アプリを開始できません。";
+});
+
+acceptConsentBtn.addEventListener("click", async () => {
+  if (!consentAgreeCheck.checked) return;
+  localStorage.setItem(STORAGE_KEY_CONSENT, JSON.stringify({
+    agreed: true,
+    version: APP_VERSION,
+    agreedAt: new Date().toISOString()
+  }));
+  consentModal.classList.add("hidden");
+  if (!isAppBooted) {
+    await bootApplication();
+  }
+});
+
+openPolicyModalBtn.addEventListener("click", () => {
+  setDrawerOpen(false);
+  showConsentModal(true);
+});
+
+// Safari 注意モーダル制御（同意済みユーザー向け）
+function maybeShowSafariNotice() {
+  if (!isSafariBrowser()) return;
+  if (localStorage.getItem(STORAGE_KEY_SAFARI_SUPPRESS) === "true") return;
+  suppressSafariNoticeCheck.checked = false;
+  safariNoticeModal.classList.remove("hidden");
+}
+
+function closeSafariNoticeModal() {
+  if (suppressSafariNoticeCheck.checked) {
+    localStorage.setItem(STORAGE_KEY_SAFARI_SUPPRESS, "true");
+  }
+  safariNoticeModal.classList.add("hidden");
+}
+
+closeSafariNoticeBackdrop.addEventListener("click", closeSafariNoticeModal);
+closeSafariNoticeBtn.addEventListener("click", closeSafariNoticeModal);
+
+// DB構築を含むアプリ本体の起動
+async function bootApplication() {
+  if (isAppBooted) return;
+  isAppBooted = true;
+
+  await seedInitialDataIfEmpty();
+  renderTabs();
+  await loadAndRenderShelf();
+
+  let resizeTimer;
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 768) {
+      setDrawerOpen(false);
+    }
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      renderShelf();
+    }, 150);
+  });
+}
+
+// 初期化（同意チェックを先に行い、未同意ならDB構築前にポップアップ提示）
+async function init() {
+  const savedTheme = localStorage.getItem(STORAGE_KEY_THEME) || "dark";
+  themeSelect.value = savedTheme;
+  applyTheme(savedTheme);
+
+  themeSelect.addEventListener("change", () => {
+    const theme = themeSelect.value;
+    localStorage.setItem(STORAGE_KEY_THEME, theme);
+    applyTheme(theme);
+  });
+
+  loadCustomServices();
+  renderServiceSelect();
+
+  serviceSelect.addEventListener("change", () => {
+    localStorage.setItem(STORAGE_KEY_SERVICE, serviceSelect.value);
+  });
+
+  const savedSearchOpen = localStorage.getItem(STORAGE_KEY_SEARCH_OPEN);
+  const initialSearchOpen = savedSearchOpen === null ? true : savedSearchOpen === "true";
+  applySearchPanelState(initialSearchOpen);
+
+  toggleSearchPanelBtn.addEventListener("click", () => {
+    const nextOpen = searchPanel.classList.contains("collapsed");
+    localStorage.setItem(STORAGE_KEY_SEARCH_OPEN, String(nextOpen));
+    applySearchPanelState(nextOpen);
+    setDrawerOpen(false);
+    if (nextOpen) {
+      searchInput.focus();
+    }
+  });
+
+  hamburgerBtn.addEventListener("click", () => {
+    const isOpen = menuDrawer.classList.contains("open");
+    setDrawerOpen(!isOpen);
+  });
+  closeDrawerBtn.addEventListener("click", () => setDrawerOpen(false));
+  menuBackdrop.addEventListener("click", () => setDrawerOpen(false));
+
+  let hasConsent = false;
+  try {
+    const rawConsent = localStorage.getItem(STORAGE_KEY_CONSENT);
+    const parsedConsent = rawConsent ? JSON.parse(rawConsent) : null;
+    hasConsent = Boolean(parsedConsent && parsedConsent.agreed);
+  } catch {
+    hasConsent = false;
+  }
+
+  if (!hasConsent) {
+    showConsentModal(false);
+    return;
+  }
+
+  await bootApplication();
+  maybeShowSafariNotice();
+}
+
+// 再生先URL生成（カスタムURL優先 → 選択中のサブスク検索URL）
+function buildItemOpenUrl(item) {
+  const validCustom = sanitizeHttpUrl(item.customUrl);
+  if (validCustom) return validCustom;
+
+  const query = encodeURIComponent(`${item.artist} ${item.title}`);
+  const allServices = getAllServices();
+  const current = allServices.find((s) => s.id === serviceSelect.value) || PRESET_SERVICES[0];
+
+  if (current.template.includes("{query}")) {
+    return current.template.replaceAll("{query}", query);
+  }
+  return `${current.template}${query}`;
+}
+
+function openItemLink(item) {
+  const url = buildItemOpenUrl(item);
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+// 棚タブの描画
+function renderTabs() {
+  shelfTabs.innerHTML = "";
+  shelves.forEach((shelf) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "shelf-tab" + (shelf.id === activeShelfId ? " active" : "");
+    btn.textContent = shelf.name;
+    btn.addEventListener("click", async () => {
+      movingSourceItemId = null;
+      moveModeBanner.classList.add("hidden");
+      activeShelfId = shelf.id;
+      localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+      renderTabs();
+      await loadAndRenderShelf();
+      renderSearchResults();
+    });
+    shelfTabs.appendChild(btn);
+  });
+
+  deleteShelfBtn.style.display = shelves.length > 1 ? "inline-block" : "none";
+}
+
+// 現在の棚データ読み込み＆描画
+async function loadAndRenderShelf() {
+  currentItems = await dbGetItemsByShelf(activeShelfId);
+  renderShelf();
+}
+
+// 画面幅に応じた1段あたりの列数決定
+function getColumnsCount() {
+  const width = shelfBody.clientWidth || window.innerWidth;
+  if (width < 460) return 2;
+  if (width < 700) return 3;
+  if (width < 920) return 4;
+  return 5;
+}
+
+// レコード棚の描画（木目調下部棚板＋アイテム比率維持）
+function renderShelf() {
+  activeObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+  activeObjectUrls = [];
+
+  shelfBody.innerHTML = "";
+
+  if (currentItems.length === 0) {
+    const emptyTier = document.createElement("div");
+    emptyTier.className = "shelf-tier";
+    emptyTier.innerHTML = `
+      <div class="empty-shelf-msg">
+        この棚にはまだジャケットがありません。<br/>検索や「＋ 手動・画像登録」から追加できます。
+      </div>
+      <div class="shelf-plank-top"></div>
+      <div class="shelf-plank-front"></div>
+    `;
+    shelfBody.appendChild(emptyTier);
+    return;
+  }
+
+  const cols = getColumnsCount();
+
+  for (let i = 0; i < currentItems.length; i += cols) {
+    const rowItems = currentItems.slice(i, i + cols);
+
+    const tier = document.createElement("div");
+    tier.className = "shelf-tier";
+
+    const rowGrid = document.createElement("div");
+    rowGrid.className = "shelf-row-items";
+    rowGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+
+    rowItems.forEach((item) => {
+      const card = createJacketCard(item);
+      rowGrid.appendChild(card);
+    });
+
+    const plankTop = document.createElement("div");
+    plankTop.className = "shelf-plank-top";
+
+    const plankFront = document.createElement("div");
+    plankFront.className = "shelf-plank-front";
+
+    tier.appendChild(rowGrid);
+    tier.appendChild(plankTop);
+    tier.appendChild(plankFront);
+    shelfBody.appendChild(tier);
+  }
+}
+
+// ジャケット1枚分のDOM生成（縦横比反映・ドラッグ並べ替え・長押し位置移動・タッチ操作対応）
+function createJacketCard(item) {
+  const card = document.createElement("div");
+  card.className = "jacket-card";
+  card.draggable = !movingSourceItemId;
+  card.dataset.itemId = item.id;
+  const linkHint = sanitizeHttpUrl(item.customUrl) ? " [カスタムURL]" : "";
+  card.title = `${item.title} - ${item.artist}${linkHint}`;
+
+  if (movingSourceItemId === item.id) {
+    card.classList.add("moving-source");
+  } else if (movingSourceItemId) {
+    card.classList.add("moving-target");
+  }
+
+  let lastPointerType = "mouse";
+  let longPressTimer = null;
+  let longPressTriggered = false;
+  let pointerStartX = 0;
+  let pointerStartY = 0;
+
+  card.addEventListener("pointerdown", (e) => {
+    lastPointerType = e.pointerType || "mouse";
+    longPressTriggered = false;
+    pointerStartX = e.clientX;
+    pointerStartY = e.clientY;
+
+    if (lastPointerType === "touch" && !movingSourceItemId) {
+      clearTimeout(longPressTimer);
+      longPressTimer = setTimeout(() => {
+        longPressTriggered = true;
+        enterMoveMode(item.id);
+      }, 500);
+    }
+  });
+
+  card.addEventListener("pointermove", (e) => {
+    if (!longPressTimer) return;
+    const dx = Math.abs(e.clientX - pointerStartX);
+    const dy = Math.abs(e.clientY - pointerStartY);
+    if (dx > 10 || dy > 10) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  });
+
+  const cancelLongPress = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  };
+
+  card.addEventListener("pointerup", cancelLongPress);
+  card.addEventListener("pointercancel", cancelLongPress);
+
+  card.addEventListener("contextmenu", (e) => {
+    if (lastPointerType === "touch" || longPressTriggered) {
+      e.preventDefault();
+    }
+  });
+
+  // ドラッグ＆ドロップイベント（同一棚内の並べ替え）
+  card.addEventListener("dragstart", (e) => {
+    if (movingSourceItemId) {
+      e.preventDefault();
+      return;
+    }
+    cancelLongPress();
+    isDragging = true;
+    draggedItemId = item.id;
+    card.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", item.id);
+  });
+
+  card.addEventListener("dragend", () => {
+    card.classList.remove("dragging");
+    document.querySelectorAll(".jacket-card.drag-over").forEach((el) => {
+      el.classList.remove("drag-over");
+    });
+    draggedItemId = null;
+    setTimeout(() => {
+      isDragging = false;
+    }, 50);
+  });
+
+  card.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    if (!draggedItemId || draggedItemId === item.id) return;
+    e.dataTransfer.dropEffect = "move";
+    card.classList.add("drag-over");
+  });
+
+  card.addEventListener("dragleave", () => {
+    card.classList.remove("drag-over");
+  });
+
+  card.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    card.classList.remove("drag-over");
+    if (!draggedItemId || draggedItemId === item.id) return;
+
+    await reorderShelfItems(draggedItemId, item.id);
+  });
+
+  const sleeve = document.createElement("div");
+  sleeve.className = "jacket-sleeve";
+
+  const configuredAspect = sanitizeAspectRatio(item.aspectRatio);
+  if (configuredAspect !== "auto") {
+    sleeve.style.setProperty("--item-aspect", configuredAspect);
+  } else if (item.detectedAspect) {
+    sleeve.style.setProperty("--item-aspect", item.detectedAspect);
+  } else {
+    sleeve.style.setProperty("--item-aspect", "1/1");
+  }
+
+  let imgSrc = null;
+  if (item.imageBlob instanceof Blob) {
+    imgSrc = URL.createObjectURL(item.imageBlob);
+    activeObjectUrls.push(imgSrc);
+  } else if (item.coverUrl) {
+    imgSrc = item.coverUrl;
+  }
+
+  if (imgSrc) {
+    const img = document.createElement("img");
+    img.className = "jacket-img";
+    img.src = imgSrc;
+    img.alt = item.title;
+    img.onload = () => {
+      if (configuredAspect === "auto" && img.naturalWidth && img.naturalHeight) {
+        const dynamicAspect = clampAspectRatio(img.naturalWidth, img.naturalHeight);
+        sleeve.style.setProperty("--item-aspect", dynamicAspect);
+      }
+    };
+    img.onerror = () => {
+      if (configuredAspect === "auto") {
+        sleeve.style.setProperty("--item-aspect", "1/1");
+      }
+      img.replaceWith(createFallbackCover(item));
+    };
+    sleeve.appendChild(img);
+  } else {
+    sleeve.appendChild(createFallbackCover(item));
+  }
+
+  const label = document.createElement("div");
+  label.className = "jacket-label";
+  label.innerHTML = `
+    <div class="jacket-label-title">${escapeHtml(item.title)}</div>
+    <div class="jacket-label-artist">${escapeHtml(item.artist)}</div>
+  `;
+  sleeve.appendChild(label);
+
+  const actions = document.createElement("div");
+  actions.className = "card-actions";
+
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.className = "card-action-btn edit-btn";
+  editBtn.textContent = "✎";
+  editBtn.title = "画像を追加・編集・比率・カスタムURL・棚移動";
+  editBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openEditModal(item);
+  });
+
+  const delBtn = document.createElement("button");
+  delBtn.type = "button";
+  delBtn.className = "card-action-btn delete-btn";
+  delBtn.textContent = "×";
+  delBtn.title = "棚から削除";
+  delBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    await deleteJacketItem(item.id);
+  });
+
+  actions.appendChild(editBtn);
+  actions.appendChild(delBtn);
+
+  card.addEventListener("click", async () => {
+    if (isDragging) return;
+    if (longPressTriggered) {
+      longPressTriggered = false;
+      return;
+    }
+
+    if (movingSourceItemId) {
+      if (movingSourceItemId === item.id) {
+        exitMoveMode();
+        return;
+      }
+      const sourceId = movingSourceItemId;
+      movingSourceItemId = null;
+      moveModeBanner.classList.add("hidden");
+      await reorderShelfItems(sourceId, item.id);
+      return;
+    }
+
+    if (lastPointerType === "touch") {
+      openActionSheet(item);
+      return;
+    }
+    openItemLink(item);
+  });
+
+  card.appendChild(sleeve);
+  card.appendChild(actions);
+  return card;
+}
+
+async function deleteJacketItem(itemId) {
+  if (movingSourceItemId === itemId) {
+    movingSourceItemId = null;
+    moveModeBanner.classList.add("hidden");
+  }
+  await dbDelete(STORE_ITEMS, itemId);
+  await loadAndRenderShelf();
+  renderSearchResults();
+}
+
+// アクションシート制御
+function openActionSheet(item) {
+  actionSheetTargetItem = item;
+  actionSheetSubtitle.textContent = `${item.title} / ${item.artist}`;
+  sheetOpenLinkBtn.textContent = sanitizeHttpUrl(item.customUrl)
+    ? "カスタムリンクを開く"
+    : "再生先で検索して開く";
+  actionSheetModal.classList.remove("hidden");
+}
+
+function closeActionSheet() {
+  actionSheetModal.classList.add("hidden");
+  actionSheetTargetItem = null;
+}
+
+closeActionSheetBackdrop.addEventListener("click", closeActionSheet);
+closeActionSheetBtn.addEventListener("click", closeActionSheet);
+
+sheetOpenLinkBtn.addEventListener("click", () => {
+  if (!actionSheetTargetItem) return;
+  const target = actionSheetTargetItem;
+  closeActionSheet();
+  openItemLink(target);
+});
+
+sheetMoveBtn.addEventListener("click", () => {
+  if (!actionSheetTargetItem) return;
+  const targetId = actionSheetTargetItem.id;
+  closeActionSheet();
+  enterMoveMode(targetId);
+});
+
+sheetEditBtn.addEventListener("click", () => {
+  if (!actionSheetTargetItem) return;
+  const target = actionSheetTargetItem;
+  closeActionSheet();
+  openEditModal(target);
+});
+
+sheetDeleteBtn.addEventListener("click", async () => {
+  if (!actionSheetTargetItem) return;
+  const id = actionSheetTargetItem.id;
+  closeActionSheet();
+  await deleteJacketItem(id);
+});
+
+// 棚内アイテムの並び順変更＆IndexedDB永続化
+async function reorderShelfItems(sourceId, targetId) {
+  const fromIndex = currentItems.findIndex((item) => item.id === sourceId);
+  const toIndex = currentItems.findIndex((item) => item.id === targetId);
+  if (fromIndex === -1 || toIndex === -1) return;
+
+  const [moved] = currentItems.splice(fromIndex, 1);
+  currentItems.splice(toIndex, 0, moved);
+
+  currentItems.forEach((item, idx) => {
+    item.order = idx;
+  });
+
+  await dbPutMany(STORE_ITEMS, currentItems);
+  renderShelf();
+}
+
+function createFallbackCover(item) {
+  const div = document.createElement("div");
+  div.className = "fallback-cover";
+  div.innerHTML = `
+    <div class="fb-title">${escapeHtml(item.title)}</div>
+    <div class="fb-artist">${escapeHtml(item.artist)}</div>
+  `;
+  return div;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (m) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[m]));
+}
+
+// 棚の追加・名前変更・削除
+addShelfBtn.addEventListener("click", async () => {
+  setDrawerOpen(false);
+  const name = prompt("新しい棚の名前を入力してください（例: 邦楽、アニソン、お気に入り）:");
+  if (!name || !name.trim()) return;
+
+  const newShelf = {
+    id: "shelf-" + Date.now(),
+    name: name.trim(),
+    createdAt: Date.now()
+  };
+  await dbPut(STORE_SHELVES, newShelf);
+  shelves.push(newShelf);
+  activeShelfId = newShelf.id;
+  localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+  renderTabs();
+  await loadAndRenderShelf();
+  renderSearchResults();
+});
+
+renameShelfBtn.addEventListener("click", async () => {
+  const target = shelves.find((s) => s.id === activeShelfId);
+  if (!target) return;
+  const newName = prompt("新しい棚名を入力してください:", target.name);
+  if (!newName || !newName.trim()) return;
+
+  target.name = newName.trim();
+  await dbPut(STORE_SHELVES, target);
+  renderTabs();
+});
+
+deleteShelfBtn.addEventListener("click", async () => {
+  if (shelves.length <= 1) return;
+  const target = shelves.find((s) => s.id === activeShelfId);
+  if (!target) return;
+
+  if (!confirm(`棚「${target.name}」と中のジャケットをすべて削除しますか？`)) return;
+
+  for (const item of currentItems) {
+    await dbDelete(STORE_ITEMS, item.id);
+  }
+  await dbDelete(STORE_SHELVES, target.id);
+
+  shelves = shelves.filter((s) => s.id !== target.id);
+  activeShelfId = shelves[0].id;
+  localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+  renderTabs();
+  await loadAndRenderShelf();
+  renderSearchResults();
+});
+
+// =========================================
+// MusicBrainz + Cover Art Archive 検索（クエリ安定化・並び順・種別フィルタ）
+// =========================================
+function buildMusicBrainzQuery(rawQuery, mode) {
+  const words = rawQuery.trim().split(/\s+/).filter(Boolean);
+  const escapedPhrase = rawQuery.trim().replace(/"/g, '"');
+  const escapedWords = words.map((w) => w.replace(/"/g, '"'));
+
+  if (mode === "artist") {
+    if (escapedWords.length > 1) {
+      return `artist:"${escapedPhrase}" OR (${escapedWords.map((w) => `artist:${w}`).join(" AND ")})`;
+    }
+    return `artist:"${escapedPhrase}"`;
+  }
+  if (mode === "title") {
+    if (escapedWords.length > 1) {
+      return `releasegroup:"${escapedPhrase}" OR (${escapedWords.map((w) => `releasegroup:${w}`).join(" AND ")})`;
+    }
+    return `releasegroup:"${escapedPhrase}"`;
+  }
+  if (escapedWords.length > 1) {
+    return `"${escapedPhrase}" OR (${escapedWords.join(" AND ")})`;
+  }
+  return escapedPhrase;
+}
+
+function getReleaseTypeLabel(rg) {
+  const primary = rg["primary-type"] || "Other";
+  const secondary = Array.isArray(rg["secondary-types"]) ? rg["secondary-types"] : [];
+  if (secondary.length > 0) {
+    return `${primary} (${secondary[0]})`;
+  }
+  return primary;
+}
+
+function getReleaseTypeCategory(rg) {
+  const primary = (rg["primary-type"] || "Other").toUpperCase();
+  if (primary === "ALBUM") return "ALBUM";
+  if (primary === "EP") return "EP";
+  if (primary === "SINGLE") return "SINGLE";
+  return "OTHER";
+}
+
+function isAlreadyInCurrentShelf(rgId, title, artist) {
+  return currentItems.some((item) => {
+    if (rgId && item.releaseGroupId === rgId) return true;
+    return (
+      item.title.trim().toLowerCase() === title.trim().toLowerCase() &&
+      item.artist.trim().toLowerCase() === artist.trim().toLowerCase()
+    );
+  });
+}
+
+async function startNewSearch() {
+  const q = searchInput.value.trim();
+  if (!q) return;
+
+  lastQuery = q;
+  lastSearchMode = searchModeSelect.value;
+  searchOffset = 0;
+  searchTotalCount = 0;
+  fetchedGroups = [];
+  selectedTypeFilter = "ALL";
+  selectedSortOrder = "relevance";
+  searchSortSelect.value = "relevance";
+
+  await fetchSearchPage(false);
+}
+
+async function fetchSearchPage(isAppend) {
+  if (!lastQuery) return;
+
+  statusText.textContent = isAppend ? "追加読み込み中..." : "検索中...";
+  loadMoreBtn.disabled = true;
+
+  try {
+    const cacheKey = `${lastSearchMode}::${lastQuery.toLowerCase()}::${searchOffset}`;
+    let data = searchCache.get(cacheKey);
+
+    if (!data) {
+      const mbQuery = buildMusicBrainzQuery(lastQuery, lastSearchMode);
+      const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(mbQuery)}&fmt=json&limit=${SEARCH_LIMIT}&offset=${searchOffset}`;
+      const res = await fetch(url, {
+        headers: { "Accept": "application/json" }
+      });
+      data = await res.json();
+      searchCache.set(cacheKey, data);
+    }
+
+    const groups = data["release-groups"] || [];
+    searchTotalCount = typeof data.count === "number" ? data.count : groups.length;
+
+    if (!isAppend && groups.length === 0) {
+      filterBar.classList.add("hidden");
+      searchResults.innerHTML = "";
+      loadMoreWrapper.classList.add("hidden");
+      statusText.textContent = "見つかりませんでした。検索対象を「すべて検索」に変えるか、「＋ 手動・画像登録」をお試しください。";
+      return;
+    }
+
+    const existingIds = new Set(fetchedGroups.map((g) => g.id));
+    const uniqueNew = groups.filter((g) => !existingIds.has(g.id));
+    fetchedGroups = fetchedGroups.concat(uniqueNew);
+    searchOffset += groups.length;
+
+    renderFilterButtons();
+    renderSearchResults();
+
+    const hasMore = searchOffset < searchTotalCount && groups.length > 0;
+    if (hasMore) {
+      loadMoreWrapper.classList.remove("hidden");
+      loadMoreBtn.disabled = false;
+    } else {
+      loadMoreWrapper.classList.add("hidden");
+    }
+
+    statusText.textContent = `全 ${searchTotalCount} 件中 ${fetchedGroups.length} 件を表示中：`;
+  } catch (err) {
+    statusText.textContent = "検索中にエラーが発生しました。少し時間をおいて再試行してください。";
+    loadMoreBtn.disabled = false;
+  }
+}
+
+function renderFilterButtons() {
+  if (fetchedGroups.length === 0) {
+    filterBar.classList.add("hidden");
+    return;
+  }
+  filterBar.classList.remove("hidden");
+
+  const counts = { ALL: fetchedGroups.length, ALBUM: 0, EP: 0, SINGLE: 0, OTHER: 0 };
+  fetchedGroups.forEach((rg) => {
+    const cat = getReleaseTypeCategory(rg);
+    counts[cat] = (counts[cat] || 0) + 1;
+  });
+
+  const filters = [
+    { key: "ALL", label: `すべて (${counts.ALL})` },
+    { key: "ALBUM", label: `Album (${counts.ALBUM})` },
+    { key: "EP", label: `EP (${counts.EP})` },
+    { key: "SINGLE", label: `Single (${counts.SINGLE})` },
+    { key: "OTHER", label: `その他 (${counts.OTHER})` }
+  ];
+
+  typeFilterButtons.innerHTML = "";
+  filters.forEach((f) => {
+    if (f.key !== "ALL" && counts[f.key] === 0) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "filter-chip" + (selectedTypeFilter === f.key ? " active" : "");
+    btn.textContent = f.label;
+    btn.addEventListener("click", () => {
+      selectedTypeFilter = f.key;
+      renderFilterButtons();
+      renderSearchResults();
+    });
+    typeFilterButtons.appendChild(btn);
+  });
+}
+
+function getSortedGroups(list) {
+  const arr = [...list];
+  if (selectedSortOrder === "year_desc") {
+    arr.sort((a, b) => (b["first-release-date"] || "").localeCompare(a["first-release-date"] || ""));
+  } else if (selectedSortOrder === "year_asc") {
+    arr.sort((a, b) => {
+      const da = a["first-release-date"] || "9999";
+      const db = b["first-release-date"] || "9999";
+      return da.localeCompare(db);
+    });
+  } else if (selectedSortOrder === "title_asc") {
+    arr.sort((a, b) => String(a.title || "").localeCompare(String(b.title || ""), "ja"));
+  }
+  return arr;
+}
+
+function renderSearchResults() {
+  searchResults.innerHTML = "";
+  if (fetchedGroups.length === 0) return;
+
+  const filtered = fetchedGroups.filter((rg) => {
+    if (selectedTypeFilter === "ALL") return true;
+    return getReleaseTypeCategory(rg) === selectedTypeFilter;
+  });
+
+  const sorted = getSortedGroups(filtered);
+
+  sorted.forEach((rg) => {
+    const title = rg.title;
+    const artist = (rg["artist-credit"] && rg["artist-credit"].map((ac) => ac.name + (ac.joinphrase || "")).join("")) || "Unknown Artist";
+    const coverUrl = `https://coverartarchive.org/release-group/${rg.id}/front-250`;
+    const typeLabel = getReleaseTypeLabel(rg);
+    const typeCat = getReleaseTypeCategory(rg).toLowerCase();
+    const releaseYear = rg["first-release-date"] ? rg["first-release-date"].slice(0, 4) : "";
+
+    const card = document.createElement("div");
+    card.className = "result-card";
+
+    const thumbImg = document.createElement("img");
+    thumbImg.className = "result-thumb";
+    thumbImg.src = coverUrl;
+    thumbImg.alt = title;
+    thumbImg.onerror = () => {
+      const fallbackThumb = document.createElement("div");
+      fallbackThumb.className = "result-thumb";
+      fallbackThumb.textContent = "NO IMAGE";
+      thumbImg.replaceWith(fallbackThumb);
+    };
+
+    const meta = document.createElement("div");
+    meta.className = "result-meta";
+    meta.innerHTML = `
+      <div class="result-badges">
+        <span class="type-badge type-${typeCat}">${escapeHtml(typeLabel)}</span>
+        ${releaseYear ? `<span class="year-badge">${escapeHtml(releaseYear)}</span>` : ""}
+      </div>
+      <div class="result-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+      <div class="result-artist" title="${escapeHtml(artist)}">${escapeHtml(artist)}</div>
+    `;
+
+    const alreadyAdded = isAlreadyInCurrentShelf(rg.id, title, artist);
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "result-add-btn" + (alreadyAdded ? " added" : "");
+    addBtn.textContent = alreadyAdded ? "追加済み" : "追加";
+    addBtn.disabled = alreadyAdded;
+
+    addBtn.addEventListener("click", async () => {
+      if (isAlreadyInCurrentShelf(rg.id, title, artist)) return;
+
+      const updatedExisting = currentItems.map((it, idx) => ({
+        ...it,
+        order: idx + 1
+      }));
+      if (updatedExisting.length > 0) {
+        await dbPutMany(STORE_ITEMS, updatedExisting);
+      }
+
+      await dbPut(STORE_ITEMS, {
+        id: "item-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        shelfId: activeShelfId,
+        releaseGroupId: rg.id,
+        title,
+        artist,
+        coverUrl,
+        customUrl: null,
+        aspectRatio: "auto",
+        imageBlob: null,
+        order: 0,
+        createdAt: Date.now()
+      });
+
+      await loadAndRenderShelf();
+      renderSearchResults();
+      statusText.textContent = `「${title}」を現在の棚に追加しました。`;
+    });
+
+    card.appendChild(thumbImg);
+    card.appendChild(meta);
+    card.appendChild(addBtn);
+    searchResults.appendChild(card);
+  });
+}
+
+searchBtn.addEventListener("click", startNewSearch);
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") startNewSearch();
+});
+searchSortSelect.addEventListener("change", () => {
+  selectedSortOrder = searchSortSelect.value;
+  renderSearchResults();
+});
+loadMoreBtn.addEventListener("click", () => fetchSearchPage(true));
+
+// =========================================
+// 手動・新規登録モーダル制御
+// =========================================
+function openCustomModal() {
+  customForm.reset();
+  customAspectSelect.value = "auto";
+  customPreview.textContent = "画像未選択（テキストジャケットになります）";
+  customModal.classList.remove("hidden");
+}
+
+function closeCustomModal() {
+  customModal.classList.add("hidden");
+}
+
+openCustomModalBtn.addEventListener("click", openCustomModal);
+closeCustomBackdrop.addEventListener("click", closeCustomModal);
+cancelCustomBtn.addEventListener("click", closeCustomModal);
+
+customImageInput.addEventListener("change", () => {
+  const file = customImageInput.files[0];
+  if (!file) {
+    customPreview.textContent = "画像未選択（テキストジャケットになります）";
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  customPreview.innerHTML = `<img src="${url}" alt="プレビュー" />`;
+});
+
+customForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const title = customTitleInput.value.trim();
+  const artist = customArtistInput.value.trim();
+  if (!title || !artist) return;
+
+  const rawUrl = customUrlInput.value.trim();
+  const validCustomUrl = sanitizeHttpUrl(rawUrl);
+  if (rawUrl && !validCustomUrl) {
+    alert("リンク先URLは http:// または https:// で始まるURLを指定してください。");
+    return;
+  }
+
+  if (isAlreadyInCurrentShelf(null, title, artist)) {
+    if (!confirm(`同じタイトル・アーティストの「${title}」が既にこの棚にあります。それでも追加しますか？`)) {
+      return;
+    }
+  }
+
+  const file = customImageInput.files[0] || null;
+  const aspectRatio = sanitizeAspectRatio(customAspectSelect.value);
+  const detectedAspect = file ? await detectImageAspectFromFile(file) : "1/1";
+
+  const updatedExisting = currentItems.map((it, idx) => ({
+    ...it,
+    order: idx + 1
+  }));
+  if (updatedExisting.length > 0) {
+    await dbPutMany(STORE_ITEMS, updatedExisting);
+  }
+
+  await dbPut(STORE_ITEMS, {
+    id: "item-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+    shelfId: activeShelfId,
+    releaseGroupId: null,
+    title,
+    artist,
+    coverUrl: null,
+    customUrl: validCustomUrl,
+    aspectRatio,
+    detectedAspect,
+    imageBlob: file,
+    order: 0,
+    createdAt: Date.now()
+  });
+
+  closeCustomModal();
+  await loadAndRenderShelf();
+  statusText.textContent = `「${title}」を手動で棚に追加しました。`;
+});
+
+// =========================================
+// 既存アイテム編集・画像追加・カスタムURL・棚移動モーダル制御
+// =========================================
+function openEditModal(item) {
+  editForm.reset();
+  clearLocalImageFlag = false;
+  editItemIdInput.value = item.id;
+  editTitleInput.value = item.title;
+  editArtistInput.value = item.artist;
+  editCustomUrlInput.value = item.customUrl || "";
+  editAspectSelect.value = sanitizeAspectRatio(item.aspectRatio);
+
+  if (shelves.length > 1) {
+    editShelfGroup.classList.remove("hidden");
+    editShelfSelect.innerHTML = "";
+    shelves.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = s.name;
+      if (s.id === item.shelfId) opt.selected = true;
+      editShelfSelect.appendChild(opt);
+    });
+  } else {
+    editShelfGroup.classList.add("hidden");
+  }
+
+  if (item.imageBlob instanceof Blob) {
+    const url = URL.createObjectURL(item.imageBlob);
+    editPreview.innerHTML = `<img src="${url}" alt="現在の画像" />`;
+    clearEditImageBtn.classList.remove("hidden");
+  } else if (item.coverUrl) {
+    editPreview.innerHTML = `<img src="${item.coverUrl}" alt="現在の画像" onerror="this.replaceWith('現在画像なし（NO IMAGE）')" />`;
+    clearEditImageBtn.classList.add("hidden");
+  } else {
+    editPreview.textContent = "現在画像なし（画像ファイルを選択するとジャケットを設定できます）";
+    clearEditImageBtn.classList.add("hidden");
+  }
+
+  editModal.classList.remove("hidden");
+}
+
+function closeEditModal() {
+  editModal.classList.add("hidden");
+}
+
+closeEditBackdrop.addEventListener("click", closeEditModal);
+cancelEditBtn.addEventListener("click", closeEditModal);
+
+editImageInput.addEventListener("change", () => {
+  const file = editImageInput.files[0];
+  if (!file) return;
+  clearLocalImageFlag = false;
+  const url = URL.createObjectURL(file);
+  editPreview.innerHTML = `<img src="${url}" alt="新しい画像プレビュー" />`;
+  clearEditImageBtn.classList.remove("hidden");
+});
+
+clearEditImageBtn.addEventListener("click", () => {
+  editImageInput.value = "";
+  clearLocalImageFlag = true;
+  editPreview.textContent = "ローカル画像を削除しました（保存すると元の状態に戻ります）";
+  clearEditImageBtn.classList.add("hidden");
+});
+
+editForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const itemId = editItemIdInput.value;
+  const targetItem = await dbGet(STORE_ITEMS, itemId);
+  if (!targetItem) return;
+
+  const newTitle = editTitleInput.value.trim();
+  const newArtist = editArtistInput.value.trim();
+  if (!newTitle || !newArtist) return;
+
+  const rawUrl = editCustomUrlInput.value.trim();
+  const validCustomUrl = sanitizeHttpUrl(rawUrl);
+  if (rawUrl && !validCustomUrl) {
+    alert("リンク先URLは http:// または https:// で始まるURLを指定してください。");
+    return;
+  }
+
+  const targetShelfId = shelves.length > 1 ? editShelfSelect.value : targetItem.shelfId;
+  const isMovingShelf = targetShelfId !== targetItem.shelfId;
+
+  if (isMovingShelf) {
+    const destItems = await dbGetItemsByShelf(targetShelfId);
+    const dup = destItems.some((it) => {
+      if (targetItem.releaseGroupId && it.releaseGroupId === targetItem.releaseGroupId) return true;
+      return (
+        it.title.trim().toLowerCase() === newTitle.toLowerCase() &&
+        it.artist.trim().toLowerCase() === newArtist.toLowerCase()
+      );
+    });
+    if (dup) {
+      alert("移動先の棚に既に同じ作品が登録されています。");
+      return;
+    }
+    targetItem.order = destItems.length;
+  }
+
+  targetItem.title = newTitle;
+  targetItem.artist = newArtist;
+  targetItem.customUrl = validCustomUrl;
+  targetItem.aspectRatio = sanitizeAspectRatio(editAspectSelect.value);
+  targetItem.shelfId = targetShelfId;
+
+  const newFile = editImageInput.files[0];
+  if (newFile) {
+    targetItem.imageBlob = newFile;
+    targetItem.detectedAspect = await detectImageAspectFromFile(newFile);
+  } else if (clearLocalImageFlag) {
+    targetItem.imageBlob = null;
+    targetItem.detectedAspect = "1/1";
+  }
+
+  await dbPut(STORE_ITEMS, targetItem);
+  closeEditModal();
+  await loadAndRenderShelf();
+  renderSearchResults();
+
+  if (isMovingShelf) {
+    const destShelf = shelves.find((s) => s.id === targetShelfId);
+    statusText.textContent = `「${newTitle}」を棚「${destShelf ? destShelf.name : ""}」へ移動しました。`;
+  } else {
+    statusText.textContent = `「${newTitle}」を更新しました。`;
+  }
+});
+
+// =========================================
+// 再生先サブスク追加・管理モーダル制御
+// =========================================
+function openServiceModal() {
+  setDrawerOpen(false);
+  addServiceForm.reset();
+  renderCustomServiceList();
+  serviceModal.classList.remove("hidden");
+}
+
+function closeServiceModal() {
+  serviceModal.classList.add("hidden");
+}
+
+openServiceModalBtn.addEventListener("click", openServiceModal);
+closeServiceBackdrop.addEventListener("click", closeServiceModal);
+closeServiceBtn.addEventListener("click", closeServiceModal);
+
+addServiceForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = newServiceNameInput.value.trim();
+  const template = newServiceTemplateInput.value.trim();
+  const testUrl = template.replaceAll("{query}", "test");
+  if (!name || !sanitizeHttpUrl(testUrl)) {
+    alert("有効な http:// または https:// の検索URLテンプレートを入力してください。");
+    return;
+  }
+
+  const newService = {
+    id: "custom-srv-" + Date.now(),
+    name,
+    template
+  };
+  customServices.push(newService);
+  saveCustomServices();
+  renderServiceSelect();
+  serviceSelect.value = newService.id;
+  localStorage.setItem(STORAGE_KEY_SERVICE, newService.id);
+  renderCustomServiceList();
+  addServiceForm.reset();
+});
+
+// =========================================
+// データ書き出し・読み込み・ローカルDB削除モーダル制御
+// =========================================
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function dataUrlToBlob(dataUrl) {
+  const res = await fetch(dataUrl);
+  return await res.blob();
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+async function refreshBackupStats() {
+  const allShelves = await dbGetAll(STORE_SHELVES);
+  const allItems = await dbGetAll(STORE_ITEMS);
+  let customImgCount = 0;
+  let customImgBytes = 0;
+
+  allItems.forEach((it) => {
+    if (it.imageBlob instanceof Blob) {
+      customImgCount += 1;
+      customImgBytes += it.imageBlob.size || 0;
+    }
+  });
+
+  backupStats.textContent =
+    `棚: ${allShelves.length}件 / ジャケット: ${allItems.length}件 / 自前画像: ${customImgCount}枚（元サイズ合計 約${formatBytes(customImgBytes)}）`;
+}
+
+async function openBackupModal() {
+  setDrawerOpen(false);
+  importJsonInput.value = "";
+  importStatus.textContent = "";
+  await refreshBackupStats();
+  backupModal.classList.remove("hidden");
+}
+
+function closeBackupModal() {
+  backupModal.classList.add("hidden");
+}
+
+openBackupModalBtn.addEventListener("click", openBackupModal);
+closeBackupBackdrop.addEventListener("click", closeBackupModal);
+closeBackupBtn.addEventListener("click", closeBackupModal);
+
+exportJsonBtn.addEventListener("click", async () => {
+  exportJsonBtn.disabled = true;
+  const prevLabel = exportJsonBtn.textContent;
+  exportJsonBtn.textContent = "書き出し中...";
+
+  try {
+    const allShelves = await dbGetAll(STORE_SHELVES);
+    const allItems = await dbGetAll(STORE_ITEMS);
+
+    let customImgCount = 0;
+    const serializedItems = [];
+
+    for (const item of allItems) {
+      let imageDataUrl = null;
+      if (item.imageBlob instanceof Blob) {
+        customImgCount += 1;
+        imageDataUrl = await blobToDataUrl(item.imageBlob);
+      }
+      serializedItems.push({
+        id: item.id,
+        shelfId: item.shelfId,
+        releaseGroupId: item.releaseGroupId || null,
+        title: item.title,
+        artist: item.artist,
+        coverUrl: item.coverUrl || null,
+        customUrl: sanitizeHttpUrl(item.customUrl),
+        aspectRatio: sanitizeAspectRatio(item.aspectRatio),
+        detectedAspect: item.detectedAspect || null,
+        imageDataUrl,
+        order: typeof item.order === "number" ? item.order : 0,
+        createdAt: item.createdAt || Date.now()
+      });
+    }
+
+    const payload = {
+      app: "MyRecordShelf",
+      version: APP_VERSION,
+      exportedAt: new Date().toISOString(),
+      preferences: {
+        theme: localStorage.getItem(STORAGE_KEY_THEME) || "dark",
+        service: localStorage.getItem(STORAGE_KEY_SERVICE) || "spotify",
+        customServices
+      },
+      shelves: allShelves,
+      items: serializedItems
+    };
+
+    const jsonStr = JSON.stringify(payload, null, 2);
+    const blob = new Blob([jsonStr], { type: "application/json" });
+
+    if (customImgCount > 0 && blob.size >= 3 * 1024 * 1024) {
+      const ok = confirm(
+        `自前画像（${customImgCount}枚）が含まれるため、書き出しJSONは約 ${formatBytes(blob.size)} になります。
+このままJSONファイルをダウンロードしますか？`
+      );
+      if (!ok) return;
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `my-record-shelf-${APP_VERSION}-${dateStamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    importStatus.textContent = `書き出しが完了しました（ファイルサイズ: ${formatBytes(blob.size)}）。`;
+  } catch (err) {
+    importStatus.textContent = "書き出し中にエラーが発生しました。";
+  } finally {
+    exportJsonBtn.disabled = false;
+    exportJsonBtn.textContent = prevLabel;
+  }
+});
+
+importJsonInput.addEventListener("change", async () => {
+  const file = importJsonInput.files[0];
+  if (!file) return;
+
+  importStatus.textContent = "ファイルを読み込み中...";
+
+  try {
+    const rawText = await file.text();
+    const data = JSON.parse(rawText);
+
+    if (!data || !Array.isArray(data.shelves) || !Array.isArray(data.items)) {
+      importStatus.textContent = "有効なバックアップJSON形式ではありません。";
+      return;
+    }
+
+    const mode = importModeSelect.value;
+
+    if (mode === "replace") {
+      const confirmed = confirm(
+        "現在のすべての棚とジャケットデータが削除され、JSONファイルの内容で上書きされます。よろしいですか？"
+      );
+      if (!confirmed) {
+        importJsonInput.value = "";
+        importStatus.textContent = "読み込みをキャンセルしました。";
+        return;
+      }
+
+      await dbClearStore(STORE_SHELVES);
+      await dbClearStore(STORE_ITEMS);
+
+      const shelfIdMap = new Map();
+      const restoredShelves = data.shelves.map((s, idx) => {
+        const newId = s.id || `shelf-${Date.now()}-${idx}`;
+        shelfIdMap.set(s.id, newId);
+        return {
+          id: newId,
+          name: s.name || `棚 ${idx + 1}`,
+          createdAt: s.createdAt || Date.now() + idx
+        };
+      });
+
+      if (restoredShelves.length === 0) {
+        const fallbackShelf = {
+          id: "shelf-" + Date.now(),
+          name: "マイコレクション",
+          createdAt: Date.now()
+        };
+        restoredShelves.push(fallbackShelf);
+      }
+
+      await dbPutMany(STORE_SHELVES, restoredShelves);
+
+      const restoredItems = [];
+      for (let i = 0; i < data.items.length; i++) {
+        const rawItem = data.items[i];
+        let imageBlob = null;
+        if (rawItem.imageDataUrl) {
+          imageBlob = await dataUrlToBlob(rawItem.imageDataUrl);
+        }
+        const mappedShelfId = shelfIdMap.get(rawItem.shelfId) || restoredShelves[0].id;
+        restoredItems.push({
+          id: rawItem.id || `item-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          shelfId: mappedShelfId,
+          releaseGroupId: rawItem.releaseGroupId || null,
+          title: rawItem.title || "Untitled",
+          artist: rawItem.artist || "Unknown Artist",
+          coverUrl: rawItem.coverUrl || null,
+          customUrl: sanitizeHttpUrl(rawItem.customUrl),
+          aspectRatio: sanitizeAspectRatio(rawItem.aspectRatio),
+          detectedAspect: rawItem.detectedAspect || null,
+          imageBlob,
+          order: typeof rawItem.order === "number" ? rawItem.order : i,
+          createdAt: rawItem.createdAt || Date.now()
+        });
+      }
+
+      if (restoredItems.length > 0) {
+        await dbPutMany(STORE_ITEMS, restoredItems);
+      }
+
+      if (data.preferences) {
+        if (Array.isArray(data.preferences.customServices)) {
+          customServices = data.preferences.customServices;
+          saveCustomServices();
+          renderServiceSelect();
+        }
+        if (data.preferences.theme) {
+          localStorage.setItem(STORAGE_KEY_THEME, data.preferences.theme);
+          themeSelect.value = data.preferences.theme;
+          applyTheme(data.preferences.theme);
+        }
+        if (data.preferences.service) {
+          localStorage.setItem(STORAGE_KEY_SERVICE, data.preferences.service);
+          serviceSelect.value = data.preferences.service;
+        }
+      }
+
+      shelves = restoredShelves;
+      activeShelfId = shelves[0].id;
+      localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+    } else {
+      const existingShelves = await dbGetAll(STORE_SHELVES);
+      const existingItems = await dbGetAll(STORE_ITEMS);
+      const shelfIdMap = new Map();
+
+      for (const importedShelf of data.shelves) {
+        const matched = existingShelves.find(
+          (es) => es.name.trim().toLowerCase() === String(importedShelf.name || "").trim().toLowerCase()
+        );
+        if (matched) {
+          shelfIdMap.set(importedShelf.id, matched.id);
+        } else {
+          const createdId = `shelf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const newShelfObj = {
+            id: createdId,
+            name: importedShelf.name || "取り込んだ棚",
+            createdAt: Date.now()
+          };
+          existingShelves.push(newShelfObj);
+          await dbPut(STORE_SHELVES, newShelfObj);
+          shelfIdMap.set(importedShelf.id, createdId);
+        }
+      }
+
+      const fallbackShelfId = existingShelves[0].id;
+      const itemsToAdd = [];
+
+      for (let i = 0; i < data.items.length; i++) {
+        const rawItem = data.items[i];
+        const targetShelfId = shelfIdMap.get(rawItem.shelfId) || fallbackShelfId;
+
+        const isDup = existingItems.some((ei) => {
+          if (ei.shelfId !== targetShelfId) return false;
+          if (rawItem.releaseGroupId && ei.releaseGroupId === rawItem.releaseGroupId) return true;
+          return (
+            String(ei.title || "").trim().toLowerCase() === String(rawItem.title || "").trim().toLowerCase() &&
+            String(ei.artist || "").trim().toLowerCase() === String(rawItem.artist || "").trim().toLowerCase()
+          );
+        });
+        if (isDup) continue;
+
+        let imageBlob = null;
+        if (rawItem.imageDataUrl) {
+          imageBlob = await dataUrlToBlob(rawItem.imageDataUrl);
+        }
+
+        const shelfCount = existingItems.filter((ei) => ei.shelfId === targetShelfId).length + itemsToAdd.filter((ai) => ai.shelfId === targetShelfId).length;
+        const newItemObj = {
+          id: `item-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          shelfId: targetShelfId,
+          releaseGroupId: rawItem.releaseGroupId || null,
+          title: rawItem.title || "Untitled",
+          artist: rawItem.artist || "Unknown Artist",
+          coverUrl: rawItem.coverUrl || null,
+          customUrl: sanitizeHttpUrl(rawItem.customUrl),
+          aspectRatio: sanitizeAspectRatio(rawItem.aspectRatio),
+          detectedAspect: rawItem.detectedAspect || null,
+          imageBlob,
+          order: shelfCount,
+          createdAt: rawItem.createdAt || Date.now()
+        };
+        itemsToAdd.push(newItemObj);
+      }
+
+      if (itemsToAdd.length > 0) {
+        await dbPutMany(STORE_ITEMS, itemsToAdd);
+      }
+
+      shelves = existingShelves.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    }
+
+    renderTabs();
+    await loadAndRenderShelf();
+    renderSearchResults();
+    await refreshBackupStats();
+    importJsonInput.value = "";
+    importStatus.textContent = "データの読み込みが完了しました。";
+  } catch (err) {
+    importStatus.textContent = "読み込みに失敗しました。JSONファイルの内容を確認してください。";
+  }
+});
+
+// ローカルDBの削除（初期化）
+resetDbBtn.addEventListener("click", async () => {
+  const confirmed = confirm(
+    "ローカルDB（棚・ジャケット・自前画像）をすべて削除して初期状態に戻します。
+この操作は取り消せません。よろしいですか？"
+  );
+  if (!confirmed) return;
+
+  try {
+    await dbClearStore(STORE_SHELVES);
+    await dbClearStore(STORE_ITEMS);
+    localStorage.removeItem(STORAGE_KEY_ACTIVE_SHELF);
+    searchCache.clear();
+    fetchedGroups = [];
+    searchResults.innerHTML = "";
+    filterBar.classList.add("hidden");
+    loadMoreWrapper.classList.add("hidden");
+
+    await seedInitialDataIfEmpty();
+    renderTabs();
+    await loadAndRenderShelf();
+    await refreshBackupStats();
+    importStatus.textContent = "ローカルDBを削除し、初期状態にリセットしました。";
+  } catch (err) {
+    importStatus.textContent = "DBの削除中にエラーが発生しました。";
+  }
+});
+
+init();
