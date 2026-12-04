@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Record Shelf v4</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-row">
+        <div class="brand">
+          <h1>My Record Shelf <span class="version-badge">v4</span></h1>
+          <span class="subtitle">Local Music Collection</span>
+        </div>
+        <button id="hamburgerBtn" class="hamburger-btn" type="button" aria-label="メニューを開く" aria-expanded="false" aria-controls="menuDrawer">
+          ☰
+        </button>
+      </div>
+
+      <div id="menuBackdrop" class="menu-backdrop hidden"></div>
+      <div id="menuDrawer" class="controls">
+        <div class="drawer-header-mobile">
+          <span>メニュー</span>
+          <button id="closeDrawerBtn" class="btn-ghost" type="button">✕</button>
+        </div>
+
+        <div class="control-group">
+          <label for="themeSelect">テーマ:</label>
+          <select id="themeSelect">
+            <option value="dark">ダーク</option>
+            <option value="light">ライト</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="serviceSelect">再生先:</label>
+          <select id="serviceSelect"></select>
+        </div>
+
+        <button id="openServiceModalBtn" class="btn-ghost" type="button" title="再生先サービスの追加・管理">再生先設定</button>
+        <button id="toggleSearchPanelBtn" class="btn-accent" type="button" aria-expanded="true">検索を閉じる</button>
+        <button id="addShelfBtn" class="btn-primary" type="button">＋ 新しい棚を追加</button>
+        <button id="openBackupModalBtn" class="btn-secondary" type="button">データ入出力・DB削除</button>
+        <button id="openPolicyModalBtn" class="btn-ghost" type="button" title="利用規約・DB利用と著作権ポリシー">ポリシー確認</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- 棚タブ切り替えバー -->
+    <nav class="shelf-tabs-bar" aria-label="棚の切り替え">
+      <div id="shelfTabs" class="shelf-tabs"></div>
+      <div class="shelf-actions">
+        <button id="renameShelfBtn" class="btn-ghost" type="button" title="現在の棚の名前を変更">棚名変更</button>
+        <button id="deleteShelfBtn" class="btn-ghost btn-danger" type="button" title="現在の棚を削除">棚を削除</button>
+      </div>
+    </nav>
+
+    <!-- 検索＆追加エリア（開閉可能） -->
+    <section id="searchPanel" class="search-panel">
+      <div class="search-row">
+        <select id="searchModeSelect" aria-label="検索対象">
+          <option value="all">すべて検索</option>
+          <option value="artist">アーティスト名で検索</option>
+          <option value="title">作品名で検索</option>
+        </select>
+        <input
+          type="text"
+          id="searchInput"
+          placeholder="検索キーワードを入力（例: Daft Punk, 宇多田ヒカル）"
+        />
+        <button id="searchBtn" class="btn-accent" type="button">検索</button>
+        <button id="openCustomModalBtn" class="btn-secondary" type="button" title="APIで見つからない曲を自分で登録">＋ 手動・画像登録</button>
+      </div>
+
+      <div id="filterBar" class="filter-bar hidden">
+        <div class="filter-group">
+          <span class="filter-label">種別:</span>
+          <div id="typeFilterButtons" class="filter-buttons"></div>
+        </div>
+        <div class="filter-group">
+          <label for="searchSortSelect" class="filter-label">並び順:</label>
+          <select id="searchSortSelect">
+            <option value="relevance">関連度順</option>
+            <option value="year_desc">リリース年（新しい順）</option>
+            <option value="year_asc">リリース年（古い順）</option>
+            <option value="title_asc">タイトル順（A-Z / あ-ん）</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="statusText" class="status-text"></div>
+      <div id="searchResults" class="search-results"></div>
+      <div id="loadMoreWrapper" class="load-more-wrapper hidden">
+        <button id="loadMoreBtn" class="btn-secondary" type="button">さらに読み込む</button>
+      </div>
+    </section>
+
+    <!-- レコード棚UI（木目調下部棚板＋アイテム比率維持表示） -->
+    <section class="shelf-wrapper" aria-label="レコード棚">
+      <div id="shelfBody" class="shelf-body">
+        <!-- JSで棚段（shelf-tier）を動的に生成 -->
+      </div>
+    </section>
+  </main>
+
+  <!-- 初回起動時：ローカルDB構築許諾＆著作権ポリシー同意モーダル -->
+  <div id="consentModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="consentModalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card modal-card-wide">
+      <h2 id="consentModalTitle">ご利用前の確認（ローカルDB・著作権ポリシー）</h2>
+      <p class="modal-desc">My Record Shelf v4 をご利用いただくにあたり、以下の内容をご確認ください。</p>
+
+      <div class="policy-box">
+        <h3>1. ローカルデータベース（IndexedDB / localStorage）の構築許諾</h3>
+        <p>本アプリは、棚の構成・ジャケット情報・登録した画像ファイル・設定内容を、外部サーバーではなく<strong>お使いのブラウザ内（IndexedDB および localStorage）</strong>に保存・構築します。</p>
+      </div>
+
+      <div class="policy-box">
+        <h3>2. 著作権・外部サービス利用に関するポリシー</h3>
+        <p>ジャケット画像や楽曲・作品情報の登録、カスタムリンク先URLの設定、および外部データベース（MusicBrainz / Cover Art Archive）や各音楽配信サービスの利用にあたっては、私的利用の範囲や各サービスの利用規約・著作権法を遵守のうえ、利用者ご自身の責任で管理してください。</p>
+      </div>
+
+      <div id="consentSafariNotice" class="backup-warning hidden">
+        <strong>⚠ Safari をご利用の方へのご注意：</strong>
+        <ul>
+          <li>Safari では長期間アクセスがない場合や端末の空き容量不足時に、サイトデータ（IndexedDB / localStorage）が自動整理・削除されることがあります。大切なデータは「データ入出力・DB削除」からこまめに JSON 書き出しで保存してください。</li>
+          <li>プライベートブラウズ中はデータの保存が制限される場合があります。通常タブでのご利用をおすすめします。</li>
+          <li>ポップアップブロックが有効な場合、ジャケットからの外部リンク遷移が開かないことがあります。</li>
+        </ul>
+      </div>
+
+      <label class="checkbox-row" for="consentAgreeCheck">
+        <input type="checkbox" id="consentAgreeCheck" />
+        <span>上記（ローカルDBの構築および著作権ポリシー）に同意する</span>
+      </label>
+
+      <div id="consentDeclinedMsg" class="status-text"></div>
+
+      <div class="modal-footer">
+        <button type="button" id="declineConsentBtn" class="btn-ghost">同意しない</button>
+        <button type="button" id="acceptConsentBtn" class="btn-accent" disabled>同意して始める</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Safari 向け注意事項ポップアップ（同意済みでもSafariアクセス時に案内） -->
+  <div id="safariNoticeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="safariNoticeTitle">
+    <div class="modal-backdrop" id="closeSafariNoticeBackdrop"></div>
+    <div class="modal-card">
+      <h2 id="safariNoticeTitle">Safari でのご利用に関するご注意</h2>
+      <div class="backup-warning">
+        <ul>
+          <li>Safari では長期間アクセスがない場合や空き容量不足時に、ブラウザ内のローカルデータ（IndexedDB / localStorage）が自動整理・削除される場合があります。</li>
+          <li>大切なコレクションや自前画像は「データ入出力・DB削除」から定期的に JSON ファイルへ書き出して保管してください。</li>
+          <li>プライベートブラウズ中は保存が制限され、ポップアップブロック有効時は外部リンクが開かない場合があります。</li>
+        </ul>
+      </div>
+      <label class="checkbox-row" for="suppressSafariNoticeCheck">
+        <input type="checkbox" id="suppressSafariNoticeCheck" />
+        <span>次回からこの注意を表示しない</span>
+      </label>
+      <div class="modal-footer">
+        <button type="button" id="closeSafariNoticeBtn" class="btn-accent">確認した</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 手動・新規登録モーダル（IndexedDBにBlob保存＋カスタムURL＋比率指定対応） -->
+  <div id="customModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
+    <div class="modal-backdrop" id="closeCustomBackdrop"></div>
+    <div class="modal-card">
+      <h2 id="customModalTitle">ジャケットを手動登録（ローカル保存）</h2>
+      <p class="modal-desc">画像ファイルはサーバーに送信されず、お使いのブラウザ（IndexedDB）内にのみ保存されます。</p>
+      <form id="customForm">
+        <div class="form-group">
+          <label for="customTitle">タイトル（アルバム / 曲名）*</label>
+          <input type="text" id="customTitle" required placeholder="例: First Love" />
+        </div>
+        <div class="form-group">
+          <label for="customArtist">アーティスト名 *</label>
+          <input type="text" id="customArtist" required placeholder="例: 宇多田ヒカル" />
+        </div>
+        <div class="form-group">
+          <label for="customUrlInput">カスタムリンク先URL（任意）</label>
+          <input type="url" id="customUrlInput" placeholder="https://...（未設定時は選択中の再生先で検索）" />
+        </div>
+        <div class="form-group">
+          <label for="customAspectSelect">表示縦横比（棚でのサイズ感）</label>
+          <select id="customAspectSelect">
+            <option value="auto">画像に合わせる（未選択時は正方形 1:1）</option>
+            <option value="1/1">CDジャケット（正方形 1:1）</option>
+            <option value="5/7">DVD・トールケース風（縦長 5:7）</option>
+            <option value="3/4">縦長ジャケット（3:4）</option>
+            <option value="4/3">横長パッケージ（4:3）</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="customImage">ジャケット画像（任意）</label>
+          <input type="file" id="customImage" accept="image/*" />
+          <div id="customPreview" class="custom-preview">画像未選択（テキストジャケットになります）</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="cancelCustomBtn" class="btn-ghost">キャンセル</button>
+          <button type="submit" class="btn-accent">棚に追加</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 既存アイテム編集・画像追加・カスタムURL・棚移動モーダル -->
+  <div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-backdrop" id="closeEditBackdrop"></div>
+    <div class="modal-card">
+      <h2 id="editModalTitle">ジャケット編集・画像設定</h2>
+      <p class="modal-desc">画像追加・表示比率・カスタムURL設定・別の棚への移動ができます。</p>
+      <form id="editForm">
+        <input type="hidden" id="editItemId" />
+        <div class="form-group">
+          <label for="editTitle">タイトル *</label>
+          <input type="text" id="editTitle" required />
+        </div>
+        <div class="form-group">
+          <label for="editArtist">アーティスト名 *</label>
+          <input type="text" id="editArtist" required />
+        </div>
+        <div class="form-group">
+          <label for="editCustomUrlInput">カスタムリンク先URL（任意）</label>
+          <input type="url" id="editCustomUrlInput" placeholder="https://...（空欄で選択中の再生先を使用）" />
+        </div>
+        <div class="form-group">
+          <label for="editAspectSelect">表示縦横比（棚でのサイズ感）</label>
+          <select id="editAspectSelect">
+            <option value="auto">画像に合わせる（正方形・縦長など自動反映）</option>
+            <option value="1/1">CDジャケット（正方形 1:1）</option>
+            <option value="5/7">DVD・トールケース風（縦長 5:7）</option>
+            <option value="3/4">縦長ジャケット（3:4）</option>
+            <option value="4/3">横長パッケージ（4:3）</option>
+          </select>
+        </div>
+        <div class="form-group" id="editShelfGroup">
+          <label for="editShelfSelect">所属する棚</label>
+          <select id="editShelfSelect"></select>
+        </div>
+        <div class="form-group">
+          <label for="editImage">ジャケット画像を追加・変更</label>
+          <input type="file" id="editImage" accept="image/*" />
+          <div id="editPreview" class="custom-preview"></div>
+          <button type="button" id="clearEditImageBtn" class="btn-ghost btn-small hidden">ローカル画像を削除して元に戻す</button>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="cancelEditBtn" class="btn-ghost">キャンセル</button>
+          <button type="submit" class="btn-accent">保存する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- タッチ操作向けアクションシート（スマホ・タッチ入力時） -->
+  <div id="actionSheetModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="actionSheetTitle">
+    <div class="modal-backdrop" id="closeActionSheetBackdrop"></div>
+    <div class="modal-card action-sheet-card">
+      <h2 id="actionSheetTitle">ジャケット操作</h2>
+      <p id="actionSheetSubtitle" class="modal-desc"></p>
+      <div class="action-sheet-list">
+        <button type="button" id="sheetOpenLinkBtn" class="btn-accent">リンクを開く</button>
+        <button type="button" id="sheetEditBtn" class="btn-secondary">編集・画像追加・棚移動</button>
+        <button type="button" id="sheetDeleteBtn" class="btn-ghost btn-danger">棚から削除</button>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="closeActionSheetBtn" class="btn-ghost">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 再生先サブスク追加・管理モーダル -->
+  <div id="serviceModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="serviceModalTitle">
+    <div class="modal-backdrop" id="closeServiceBackdrop"></div>
+    <div class="modal-card">
+      <h2 id="serviceModalTitle">再生先サービスの追加・管理</h2>
+      <p class="modal-desc">検索URLの <code>{query}</code> 部分に「アーティスト名 タイトル」が入ります。</p>
+
+      <form id="addServiceForm">
+        <div class="form-group">
+          <label for="newServiceName">サービス名 *</label>
+          <input type="text" id="newServiceName" required placeholder="例: Deezer, Tidal, Bandcamp" />
+        </div>
+        <div class="form-group">
+          <label for="newServiceTemplate">検索URLテンプレート（{query} を含める）*</label>
+          <input type="url" id="newServiceTemplate" required placeholder="https://example.com/search?q={query}" />
+        </div>
+        <div class="modal-footer">
+          <button type="submit" class="btn-accent">再生先を追加</button>
+        </div>
+      </form>
+
+      <hr class="modal-divider" />
+      <h3>登録済み再生先一覧</h3>
+      <div id="customServiceList" class="custom-service-list"></div>
+
+      <div class="modal-footer">
+        <button type="button" id="closeServiceBtn" class="btn-ghost">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- データ書き出し・読み込み・ローカルDB削除モーダル -->
+  <div id="backupModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle">
+    <div class="modal-backdrop" id="closeBackupBackdrop"></div>
+    <div class="modal-card modal-card-wide">
+      <h2 id="backupModalTitle">データ管理・端末移行・DB初期化</h2>
+      <p class="modal-desc">棚・ジャケット・自前画像をJSONで保存・復元したり、ローカルDBを初期化できます。</p>
+
+      <div class="backup-section">
+        <h3>1. 書き出し（JSONエクスポート）</h3>
+        <div class="backup-warning">
+          <strong>⚠ 注意：</strong>自前画像を大量に登録している場合、画像データもJSONに含まれるためファイルサイズが大きくなります。読み込み時の動作やメモリ使用量にご注意ください。
+        </div>
+        <div id="backupStats" class="backup-stats">現在のデータ量を確認中...</div>
+        <button type="button" id="exportJsonBtn" class="btn-accent">JSONファイルを書き出す</button>
+      </div>
+
+      <hr class="modal-divider" />
+
+      <div class="backup-section">
+        <h3>2. 読み込み（JSONインポート）</h3>
+        <div class="form-group">
+          <label for="importModeSelect">取り込み方法</label>
+          <select id="importModeSelect">
+            <option value="merge">既存データに追加する（同じ棚は統合・重複はスキップ）</option>
+            <option value="replace">現在のデータをすべて消去して上書き復元する</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="importJsonInput">バックアップJSONファイルを選択</label>
+          <input type="file" id="importJsonInput" accept=".json,application/json" />
+        </div>
+        <div id="importStatus" class="status-text"></div>
+      </div>
+
+      <hr class="modal-divider" />
+
+      <div class="backup-section danger-zone">
+        <h3>3. ローカルDBの削除（初期化）</h3>
+        <p class="modal-desc">ブラウザ内のIndexedDB（棚・ジャケット・自前画像）をすべて削除し、初期状態に戻します。必要な場合は先にJSON書き出しを行ってください。</p>
+        <button type="button" id="resetDbBtn" class="btn-ghost btn-danger">ローカルDBをすべて削除して初期化</button>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="closeBackupBtn" class="btn-ghost">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
