@@ -156,6 +156,7 @@ body {
   min-height: 100vh;
   padding-bottom: 56px;
   transition: background-color 0.2s, color 0.2s;
+  overflow-x: hidden;
 }
 
 /* ヘッダー */
@@ -216,22 +217,13 @@ body {
   color: var(--text-sub);
 }
 
-.hamburger-btn {
+.menu-modal-btn {
   display: none;
   background: var(--bg-tab);
   color: var(--text-main);
   border: 1px solid var(--border-input);
-  padding: 6px 10px;
-  font-size: 1.1rem;
-  line-height: 1;
-}
-
-.drawer-header-mobile {
-  display: none;
-}
-
-.menu-backdrop {
-  display: none;
+  padding: 6px 12px;
+  font-size: 0.84rem;
 }
 
 .controls {
@@ -385,6 +377,36 @@ button:disabled {
 .shelf-actions {
   display: flex;
   gap: 6px;
+}
+
+/* 位置移動モードバナー */
+.move-mode-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-warn);
+  border: 1px solid var(--border-warn);
+  color: var(--text-warn);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  font-size: 0.84rem;
+}
+
+.move-mode-banner.hidden {
+  display: none;
+}
+
+.move-mode-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.move-mode-banner .btn-small {
+  margin-top: 0;
+  flex-shrink: 0;
 }
 
 /* 検索エリア（開閉対応） */
@@ -663,6 +685,7 @@ button:disabled {
   z-index: 2;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s;
   user-select: none;
+  -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
@@ -683,6 +706,20 @@ button:disabled {
 .jacket-card.drag-over {
   outline: 2px dashed var(--accent);
   outline-offset: 6px;
+  border-radius: 4px;
+}
+
+.jacket-card.moving-source {
+  outline: 3px solid var(--accent);
+  outline-offset: 5px;
+  border-radius: 4px;
+  transform: translateY(-8px) scale(1.03);
+  z-index: 6;
+}
+
+.jacket-card.moving-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: 5px;
   border-radius: 4px;
 }
 
@@ -717,6 +754,7 @@ button:disabled {
   object-fit: cover;
   display: block;
   pointer-events: none;
+  -webkit-touch-callout: none;
 }
 
 .fallback-cover {
@@ -957,10 +995,28 @@ button:disabled {
   color: var(--text-sub);
 }
 
-.action-sheet-list {
+.sp-menu-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+}
+
+.sp-menu-list .control-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.sp-menu-list .control-group label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.sp-menu-list > button {
+  width: 100%;
+  text-align: left;
 }
 
 .custom-service-list {
@@ -1028,72 +1084,43 @@ button:disabled {
   margin-top: 18px;
 }
 
-/* スマホ表示（768px以下）：ハンバーガーメニュー化 */
+/* スマホ表示（768px以下）：メニューモーダルボタン表示・PCバー非表示 */
 @media (max-width: 768px) {
-  .header-inner {
-    display: block;
+  .app-header {
+    padding: 10px 14px;
+  }
+
+  .main-container {
+    padding: 0 12px;
+    margin-top: 14px;
   }
 
   .brand-row {
     width: 100%;
   }
 
-  .hamburger-btn {
+  .brand {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .brand h1 {
+    font-size: 1.1rem;
+  }
+
+  .menu-modal-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-  }
-
-  .menu-backdrop.open {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.55);
-    z-index: 35;
+    flex-shrink: 0;
   }
 
   .controls {
     display: none;
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(82vw, 310px);
-    background: var(--bg-modal);
-    border-left: 1px solid var(--border-input);
-    padding: 16px;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-    z-index: 40;
-    overflow-y: auto;
-    box-shadow: -10px 0 28px rgba(0, 0, 0, 0.45);
-  }
-
-  .controls.open {
-    display: flex;
-  }
-
-  .drawer-header-mobile {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-weight: 700;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .control-group {
-    justify-content: space-between;
-  }
-
-  .control-group select {
-    flex: 1;
-    max-width: 180px;
   }
 
   .shelf-row-items {
-    padding: 0 10px;
-    gap: 12px;
+    padding: 0 8px;
+    gap: 10px;
   }
 }

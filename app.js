@@ -1,8 +1,8 @@
-const APP_VERSION = "v4";
-const STORAGE_KEY_CONSENT = "record_shelf_consent_v4";
-const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v4";
-const STORAGE_KEY_SERVICE = "record_shelf_service_v4";
-const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v4";
+const APP_VERSION = "v5";
+const STORAGE_KEY_CONSENT = "record_shelf_consent_v5";
+const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v5";
+const STORAGE_KEY_SERVICE = "record_shelf_service_v5";
+const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v5";
 const STORAGE_KEY_ACTIVE_SHELF = "record_shelf_active_shelf_v2";
 const STORAGE_KEY_THEME = "record_shelf_theme_v1";
 const STORAGE_KEY_SEARCH_OPEN = "record_shelf_search_open_v3";
@@ -19,10 +19,19 @@ const PRESET_SERVICES = [
 // DOM要素
 const themeSelect = document.getElementById("themeSelect");
 const serviceSelect = document.getElementById("serviceSelect");
-const hamburgerBtn = document.getElementById("hamburgerBtn");
-const closeDrawerBtn = document.getElementById("closeDrawerBtn");
-const menuBackdrop = document.getElementById("menuBackdrop");
-const menuDrawer = document.getElementById("menuDrawer");
+const menuModalBtn = document.getElementById("menuModalBtn");
+
+// SP版メニューモーダル関連
+const spMenuModal = document.getElementById("spMenuModal");
+const closeSpMenuBackdrop = document.getElementById("closeSpMenuBackdrop");
+const closeSpMenuBtn = document.getElementById("closeSpMenuBtn");
+const spThemeSelect = document.getElementById("spThemeSelect");
+const spServiceSelect = document.getElementById("spServiceSelect");
+const spOpenServiceModalBtn = document.getElementById("spOpenServiceModalBtn");
+const spToggleSearchPanelBtn = document.getElementById("spToggleSearchPanelBtn");
+const spAddShelfBtn = document.getElementById("spAddShelfBtn");
+const spOpenBackupModalBtn = document.getElementById("spOpenBackupModalBtn");
+const spOpenPolicyModalBtn = document.getElementById("spOpenPolicyModalBtn");
 
 const openServiceModalBtn = document.getElementById("openServiceModalBtn");
 const toggleSearchPanelBtn = document.getElementById("toggleSearchPanelBtn");
@@ -33,6 +42,11 @@ const openPolicyModalBtn = document.getElementById("openPolicyModalBtn");
 const renameShelfBtn = document.getElementById("renameShelfBtn");
 const deleteShelfBtn = document.getElementById("deleteShelfBtn");
 const shelfTabs = document.getElementById("shelfTabs");
+
+const moveModeBanner = document.getElementById("moveModeBanner");
+const moveModeTitle = document.getElementById("moveModeTitle");
+const moveModeDesc = document.getElementById("moveModeDesc");
+const cancelMoveModeBtn = document.getElementById("cancelMoveModeBtn");
 
 const searchModeSelect = document.getElementById("searchModeSelect");
 const searchInput = document.getElementById("searchInput");
@@ -88,15 +102,6 @@ const editImageInput = document.getElementById("editImage");
 const editPreview = document.getElementById("editPreview");
 const clearEditImageBtn = document.getElementById("clearEditImageBtn");
 
-// タッチ操作向けアクションシート関連
-const actionSheetModal = document.getElementById("actionSheetModal");
-const closeActionSheetBackdrop = document.getElementById("closeActionSheetBackdrop");
-const closeActionSheetBtn = document.getElementById("closeActionSheetBtn");
-const actionSheetSubtitle = document.getElementById("actionSheetSubtitle");
-const sheetOpenLinkBtn = document.getElementById("sheetOpenLinkBtn");
-const sheetEditBtn = document.getElementById("sheetEditBtn");
-const sheetDeleteBtn = document.getElementById("sheetDeleteBtn");
-
 // 再生先サブスク追加・管理モーダル関連
 const serviceModal = document.getElementById("serviceModal");
 const closeServiceBackdrop = document.getElementById("closeServiceBackdrop");
@@ -123,7 +128,7 @@ let activeShelfId = null;
 let currentItems = [];
 let activeObjectUrls = [];
 let customServices = [];
-let actionSheetTargetItem = null;
+let movingSourceItemId = null;
 let isAppBooted = false;
 
 // 検索状態
@@ -179,7 +184,6 @@ function sanitizeAspectRatio(raw) {
 function clampAspectRatio(width, height) {
   if (!width || !height || width <= 0 || height <= 0) return "1/1";
   const ratio = width / height;
-  // 極端な縦長・横長で棚が崩れない範囲に収める（0.55 〜 1.8）
   const clamped = Math.min(Math.max(ratio, 0.55), 1.8);
   return `${clamped.toFixed(3)}/1`;
 }
@@ -205,19 +209,43 @@ function detectImageAspectFromFile(file) {
   });
 }
 
-// ハンバーガーメニュー開閉制御
-function setDrawerOpen(open) {
-  if (open) {
-    menuDrawer.classList.add("open");
-    menuBackdrop.classList.add("open");
-    menuBackdrop.classList.remove("hidden");
-    hamburgerBtn.setAttribute("aria-expanded", "true");
-  } else {
-    menuDrawer.classList.remove("open");
-    menuBackdrop.classList.remove("open");
-    menuBackdrop.classList.add("hidden");
-    hamburgerBtn.setAttribute("aria-expanded", "false");
-  }
+// 位置移動モード制御（長押しで起動）
+function enterMoveMode(itemId) {
+  const item = currentItems.find((it) => it.id === itemId);
+  if (!item) return;
+  movingSourceItemId = itemId;
+  moveModeTitle.textContent = `「${item.title}」を移動中`;
+  moveModeDesc.textContent = "移動したい位置のジャケットをタップするとその位置へ移動します。";
+  moveModeBanner.classList.remove("hidden");
+  renderShelf();
+}
+
+function exitMoveMode() {
+  if (!movingSourceItemId) return;
+  movingSourceItemId = null;
+  moveModeBanner.classList.add("hidden");
+  renderShelf();
+}
+
+cancelMoveModeBtn.addEventListener("click", () => {
+  exitMoveMode();
+});
+
+// SP版メニューモーダル開閉制御
+function openSpMenuModal() {
+  syncControlsToSpModal();
+  spMenuModal.classList.remove("hidden");
+}
+
+function closeSpMenuModal() {
+  spMenuModal.classList.add("hidden");
+}
+
+function syncControlsToSpModal() {
+  spThemeSelect.value = themeSelect.value;
+  spServiceSelect.value = serviceSelect.value;
+  const isOpen = !searchPanel.classList.contains("collapsed");
+  spToggleSearchPanelBtn.textContent = isOpen ? "検索を閉じる" : "＋ 曲を追加・検索";
 }
 
 // カスタム再生先サービスの読み込み・描画
@@ -242,19 +270,21 @@ function getAllServices() {
 function renderServiceSelect() {
   const all = getAllServices();
   const savedId = localStorage.getItem(STORAGE_KEY_SERVICE) || "spotify";
-  serviceSelect.innerHTML = "";
-  all.forEach((srv) => {
-    const opt = document.createElement("option");
-    opt.value = srv.id;
-    opt.textContent = srv.name;
-    serviceSelect.appendChild(opt);
+  const selectedId = all.some((s) => s.id === savedId) ? savedId : all[0].id;
+
+  [serviceSelect, spServiceSelect].forEach((sel) => {
+    if (!sel) return;
+    sel.innerHTML = "";
+    all.forEach((srv) => {
+      const opt = document.createElement("option");
+      opt.value = srv.id;
+      opt.textContent = srv.name;
+      sel.appendChild(opt);
+    });
+    sel.value = selectedId;
   });
-  if (all.some((s) => s.id === savedId)) {
-    serviceSelect.value = savedId;
-  } else {
-    serviceSelect.value = all[0].id;
-    localStorage.setItem(STORAGE_KEY_SERVICE, serviceSelect.value);
-  }
+
+  localStorage.setItem(STORAGE_KEY_SERVICE, selectedId);
 }
 
 function renderCustomServiceList() {
@@ -294,6 +324,8 @@ function applyTheme(theme) {
   } else {
     document.documentElement.removeAttribute("data-theme");
   }
+  themeSelect.value = theme;
+  spThemeSelect.value = theme;
 }
 
 // 検索パネル開閉適用
@@ -302,11 +334,32 @@ function applySearchPanelState(isOpen) {
     searchPanel.classList.remove("collapsed");
     toggleSearchPanelBtn.textContent = "検索を閉じる";
     toggleSearchPanelBtn.setAttribute("aria-expanded", "true");
+    spToggleSearchPanelBtn.textContent = "検索を閉じる";
   } else {
     searchPanel.classList.add("collapsed");
     toggleSearchPanelBtn.textContent = "＋ 曲を追加・検索";
     toggleSearchPanelBtn.setAttribute("aria-expanded", "false");
+    spToggleSearchPanelBtn.textContent = "＋ 曲を追加・検索";
   }
+}
+
+// 棚の追加処理（PC・SP共通）
+async function createNewShelfFlow() {
+  const name = prompt("新しい棚の名前を入力してください（例: 邦楽、アニソン、お気に入り）:");
+  if (!name || !name.trim()) return;
+
+  const newShelf = {
+    id: "shelf-" + Date.now(),
+    name: name.trim(),
+    createdAt: Date.now()
+  };
+  await dbPut(STORE_SHELVES, newShelf);
+  shelves.push(newShelf);
+  activeShelfId = newShelf.id;
+  localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+  renderTabs();
+  await loadAndRenderShelf();
+  renderSearchResults();
 }
 
 // 初期データ（DB空時・初期化時）
@@ -407,7 +460,11 @@ acceptConsentBtn.addEventListener("click", async () => {
 });
 
 openPolicyModalBtn.addEventListener("click", () => {
-  setDrawerOpen(false);
+  showConsentModal(true);
+});
+
+spOpenPolicyModalBtn.addEventListener("click", () => {
+  closeSpMenuModal();
   showConsentModal(true);
 });
 
@@ -441,7 +498,7 @@ async function bootApplication() {
   let resizeTimer;
   window.addEventListener("resize", () => {
     if (window.innerWidth > 768) {
-      setDrawerOpen(false);
+      closeSpMenuModal();
     }
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
@@ -453,42 +510,47 @@ async function bootApplication() {
 // 初期化（同意チェックを先に行い、未同意ならDB構築前にポップアップ提示）
 async function init() {
   const savedTheme = localStorage.getItem(STORAGE_KEY_THEME) || "dark";
-  themeSelect.value = savedTheme;
   applyTheme(savedTheme);
 
-  themeSelect.addEventListener("change", () => {
-    const theme = themeSelect.value;
-    localStorage.setItem(STORAGE_KEY_THEME, theme);
-    applyTheme(theme);
-  });
+  const onThemeChange = (val) => {
+    localStorage.setItem(STORAGE_KEY_THEME, val);
+    applyTheme(val);
+  };
+  themeSelect.addEventListener("change", () => onThemeChange(themeSelect.value));
+  spThemeSelect.addEventListener("change", () => onThemeChange(spThemeSelect.value));
 
   loadCustomServices();
   renderServiceSelect();
 
-  serviceSelect.addEventListener("change", () => {
-    localStorage.setItem(STORAGE_KEY_SERVICE, serviceSelect.value);
-  });
+  const onServiceChange = (val) => {
+    localStorage.setItem(STORAGE_KEY_SERVICE, val);
+    serviceSelect.value = val;
+    spServiceSelect.value = val;
+  };
+  serviceSelect.addEventListener("change", () => onServiceChange(serviceSelect.value));
+  spServiceSelect.addEventListener("change", () => onServiceChange(spServiceSelect.value));
 
   const savedSearchOpen = localStorage.getItem(STORAGE_KEY_SEARCH_OPEN);
   const initialSearchOpen = savedSearchOpen === null ? true : savedSearchOpen === "true";
   applySearchPanelState(initialSearchOpen);
 
-  toggleSearchPanelBtn.addEventListener("click", () => {
+  const onToggleSearch = () => {
     const nextOpen = searchPanel.classList.contains("collapsed");
     localStorage.setItem(STORAGE_KEY_SEARCH_OPEN, String(nextOpen));
     applySearchPanelState(nextOpen);
-    setDrawerOpen(false);
     if (nextOpen) {
       searchInput.focus();
     }
+  };
+  toggleSearchPanelBtn.addEventListener("click", onToggleSearch);
+  spToggleSearchPanelBtn.addEventListener("click", () => {
+    closeSpMenuModal();
+    onToggleSearch();
   });
 
-  hamburgerBtn.addEventListener("click", () => {
-    const isOpen = menuDrawer.classList.contains("open");
-    setDrawerOpen(!isOpen);
-  });
-  closeDrawerBtn.addEventListener("click", () => setDrawerOpen(false));
-  menuBackdrop.addEventListener("click", () => setDrawerOpen(false));
+  menuModalBtn.addEventListener("click", openSpMenuModal);
+  closeSpMenuBackdrop.addEventListener("click", closeSpMenuModal);
+  closeSpMenuBtn.addEventListener("click", closeSpMenuModal);
 
   let hasConsent = false;
   try {
@@ -537,6 +599,8 @@ function renderTabs() {
     btn.className = "shelf-tab" + (shelf.id === activeShelfId ? " active" : "");
     btn.textContent = shelf.name;
     btn.addEventListener("click", async () => {
+      movingSourceItemId = null;
+      moveModeBanner.classList.add("hidden");
       activeShelfId = shelf.id;
       localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
       renderTabs();
@@ -615,33 +679,37 @@ function renderShelf() {
   }
 }
 
-// ジャケット1枚分のDOM生成（縦横比反映・ドラッグ並べ替え・タッチ操作・長押し対応）
+// ジャケット1枚分のDOM生成（縦横比反映・ドラッグ並べ替え・長押し位置移動）
 function createJacketCard(item) {
   const card = document.createElement("div");
   card.className = "jacket-card";
-  card.draggable = true;
+  card.draggable = !movingSourceItemId;
   card.dataset.itemId = item.id;
   const linkHint = sanitizeHttpUrl(item.customUrl) ? " [カスタムURL]" : "";
   card.title = `${item.title} - ${item.artist}${linkHint}`;
 
-  let lastPointerType = "mouse";
+  if (movingSourceItemId === item.id) {
+    card.classList.add("moving-source");
+  } else if (movingSourceItemId) {
+    card.classList.add("moving-target");
+  }
+
   let longPressTimer = null;
   let longPressTriggered = false;
   let pointerStartX = 0;
   let pointerStartY = 0;
 
   card.addEventListener("pointerdown", (e) => {
-    lastPointerType = e.pointerType || "mouse";
     longPressTriggered = false;
     pointerStartX = e.clientX;
     pointerStartY = e.clientY;
 
-    if (lastPointerType === "touch") {
+    if (!movingSourceItemId) {
       clearTimeout(longPressTimer);
       longPressTimer = setTimeout(() => {
         longPressTriggered = true;
-        openEditModal(item);
-      }, 520);
+        enterMoveMode(item.id);
+      }, 450);
     }
   });
 
@@ -665,8 +733,18 @@ function createJacketCard(item) {
   card.addEventListener("pointerup", cancelLongPress);
   card.addEventListener("pointercancel", cancelLongPress);
 
+  card.addEventListener("contextmenu", (e) => {
+    if (longPressTriggered) {
+      e.preventDefault();
+    }
+  });
+
   // ドラッグ＆ドロップイベント（同一棚内の並べ替え）
   card.addEventListener("dragstart", (e) => {
+    if (movingSourceItemId) {
+      e.preventDefault();
+      return;
+    }
     cancelLongPress();
     isDragging = true;
     draggedItemId = item.id;
@@ -781,16 +859,25 @@ function createJacketCard(item) {
   actions.appendChild(editBtn);
   actions.appendChild(delBtn);
 
-  card.addEventListener("click", () => {
+  card.addEventListener("click", async () => {
     if (isDragging) return;
     if (longPressTriggered) {
       longPressTriggered = false;
       return;
     }
-    if (lastPointerType === "touch") {
-      openActionSheet(item);
+
+    if (movingSourceItemId) {
+      if (movingSourceItemId === item.id) {
+        exitMoveMode();
+        return;
+      }
+      const sourceId = movingSourceItemId;
+      movingSourceItemId = null;
+      moveModeBanner.classList.add("hidden");
+      await reorderShelfItems(sourceId, item.id);
       return;
     }
+
     openItemLink(item);
   });
 
@@ -800,49 +887,14 @@ function createJacketCard(item) {
 }
 
 async function deleteJacketItem(itemId) {
+  if (movingSourceItemId === itemId) {
+    movingSourceItemId = null;
+    moveModeBanner.classList.add("hidden");
+  }
   await dbDelete(STORE_ITEMS, itemId);
   await loadAndRenderShelf();
   renderSearchResults();
 }
-
-// アクションシート制御
-function openActionSheet(item) {
-  actionSheetTargetItem = item;
-  actionSheetSubtitle.textContent = `${item.title} / ${item.artist}`;
-  sheetOpenLinkBtn.textContent = sanitizeHttpUrl(item.customUrl)
-    ? "カスタムリンクを開く"
-    : "再生先で検索して開く";
-  actionSheetModal.classList.remove("hidden");
-}
-
-function closeActionSheet() {
-  actionSheetModal.classList.add("hidden");
-  actionSheetTargetItem = null;
-}
-
-closeActionSheetBackdrop.addEventListener("click", closeActionSheet);
-closeActionSheetBtn.addEventListener("click", closeActionSheet);
-
-sheetOpenLinkBtn.addEventListener("click", () => {
-  if (!actionSheetTargetItem) return;
-  const target = actionSheetTargetItem;
-  closeActionSheet();
-  openItemLink(target);
-});
-
-sheetEditBtn.addEventListener("click", () => {
-  if (!actionSheetTargetItem) return;
-  const target = actionSheetTargetItem;
-  closeActionSheet();
-  openEditModal(target);
-});
-
-sheetDeleteBtn.addEventListener("click", async () => {
-  if (!actionSheetTargetItem) return;
-  const id = actionSheetTargetItem.id;
-  closeActionSheet();
-  await deleteJacketItem(id);
-});
 
 // 棚内アイテムの並び順変更＆IndexedDB永続化
 async function reorderShelfItems(sourceId, targetId) {
@@ -878,23 +930,10 @@ function escapeHtml(str) {
 }
 
 // 棚の追加・名前変更・削除
-addShelfBtn.addEventListener("click", async () => {
-  setDrawerOpen(false);
-  const name = prompt("新しい棚の名前を入力してください（例: 邦楽、アニソン、お気に入り）:");
-  if (!name || !name.trim()) return;
-
-  const newShelf = {
-    id: "shelf-" + Date.now(),
-    name: name.trim(),
-    createdAt: Date.now()
-  };
-  await dbPut(STORE_SHELVES, newShelf);
-  shelves.push(newShelf);
-  activeShelfId = newShelf.id;
-  localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
-  renderTabs();
-  await loadAndRenderShelf();
-  renderSearchResults();
+addShelfBtn.addEventListener("click", createNewShelfFlow);
+spAddShelfBtn.addEventListener("click", async () => {
+  closeSpMenuModal();
+  await createNewShelfFlow();
 });
 
 renameShelfBtn.addEventListener("click", async () => {
@@ -933,8 +972,8 @@ deleteShelfBtn.addEventListener("click", async () => {
 // =========================================
 function buildMusicBrainzQuery(rawQuery, mode) {
   const words = rawQuery.trim().split(/\s+/).filter(Boolean);
-  const escapedPhrase = rawQuery.trim().replace(/"/g, '\"');
-  const escapedWords = words.map((w) => w.replace(/"/g, '\"'));
+  const escapedPhrase = rawQuery.trim().replace(/"/g, '"');
+  const escapedWords = words.map((w) => w.replace(/"/g, '"'));
 
   if (mode === "artist") {
     if (escapedWords.length > 1) {
@@ -1413,7 +1452,6 @@ editForm.addEventListener("submit", async (e) => {
 // 再生先サブスク追加・管理モーダル制御
 // =========================================
 function openServiceModal() {
-  setDrawerOpen(false);
   addServiceForm.reset();
   renderCustomServiceList();
   serviceModal.classList.remove("hidden");
@@ -1424,6 +1462,10 @@ function closeServiceModal() {
 }
 
 openServiceModalBtn.addEventListener("click", openServiceModal);
+spOpenServiceModalBtn.addEventListener("click", () => {
+  closeSpMenuModal();
+  openServiceModal();
+});
 closeServiceBackdrop.addEventListener("click", closeServiceModal);
 closeServiceBtn.addEventListener("click", closeServiceModal);
 
@@ -1446,6 +1488,7 @@ addServiceForm.addEventListener("submit", (e) => {
   saveCustomServices();
   renderServiceSelect();
   serviceSelect.value = newService.id;
+  spServiceSelect.value = newService.id;
   localStorage.setItem(STORAGE_KEY_SERVICE, newService.id);
   renderCustomServiceList();
   addServiceForm.reset();
@@ -1493,7 +1536,6 @@ async function refreshBackupStats() {
 }
 
 async function openBackupModal() {
-  setDrawerOpen(false);
   importJsonInput.value = "";
   importStatus.textContent = "";
   await refreshBackupStats();
@@ -1505,6 +1547,10 @@ function closeBackupModal() {
 }
 
 openBackupModalBtn.addEventListener("click", openBackupModal);
+spOpenBackupModalBtn.addEventListener("click", async () => {
+  closeSpMenuModal();
+  await openBackupModal();
+});
 closeBackupBackdrop.addEventListener("click", closeBackupModal);
 closeBackupBtn.addEventListener("click", closeBackupModal);
 
@@ -1560,7 +1606,8 @@ exportJsonBtn.addEventListener("click", async () => {
 
     if (customImgCount > 0 && blob.size >= 3 * 1024 * 1024) {
       const ok = confirm(
-        `自前画像（${customImgCount}枚）が含まれるため、書き出しJSONは約 ${formatBytes(blob.size)} になります。\nこのままJSONファイルをダウンロードしますか？`
+        `自前画像（${customImgCount}枚）が含まれるため、書き出しJSONは約 ${formatBytes(blob.size)} になります。
+このままJSONファイルをダウンロードしますか？`
       );
       if (!ok) return;
     }
@@ -1672,12 +1719,12 @@ importJsonInput.addEventListener("change", async () => {
         }
         if (data.preferences.theme) {
           localStorage.setItem(STORAGE_KEY_THEME, data.preferences.theme);
-          themeSelect.value = data.preferences.theme;
           applyTheme(data.preferences.theme);
         }
         if (data.preferences.service) {
           localStorage.setItem(STORAGE_KEY_SERVICE, data.preferences.service);
           serviceSelect.value = data.preferences.service;
+          spServiceSelect.value = data.preferences.service;
         }
       }
 
@@ -1769,7 +1816,8 @@ importJsonInput.addEventListener("change", async () => {
 // ローカルDBの削除（初期化）
 resetDbBtn.addEventListener("click", async () => {
   const confirmed = confirm(
-    "ローカルDB（棚・ジャケット・自前画像）をすべて削除して初期状態に戻します。\nこの操作は取り消せません。よろしいですか？"
+    "ローカルDB（棚・ジャケット・自前画像）をすべて削除して初期状態に戻します。
+この操作は取り消せません。よろしいですか？"
   );
   if (!confirmed) return;
 
