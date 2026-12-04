@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Record Shelf v5.1</title>
+  <title>My Record Shelf v4</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,15 +11,21 @@
     <div class="header-inner">
       <div class="brand-row">
         <div class="brand">
-          <h1>My Record Shelf <span class="version-badge">v5.1</span></h1>
+          <h1>My Record Shelf <span class="version-badge">v4</span></h1>
           <span class="subtitle">Local Music Collection</span>
         </div>
-        <button id="menuModalBtn" class="menu-modal-btn" type="button" aria-label="メニューを開く">
-          メニュー
+        <button id="hamburgerBtn" class="hamburger-btn" type="button" aria-label="メニューを開く" aria-expanded="false" aria-controls="menuDrawer">
+          ☰
         </button>
       </div>
 
+      <div id="menuBackdrop" class="menu-backdrop hidden"></div>
       <div id="menuDrawer" class="controls">
+        <div class="drawer-header-mobile">
+          <span>メニュー</span>
+          <button id="closeDrawerBtn" class="btn-ghost" type="button">✕</button>
+        </div>
+
         <div class="control-group">
           <label for="themeSelect">テーマ:</label>
           <select id="themeSelect">
@@ -42,37 +48,6 @@
     </div>
   </header>
 
-  <!-- SP版：メニューモーダル -->
-  <div id="spMenuModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="spMenuModalTitle">
-    <div class="modal-backdrop" id="closeSpMenuBackdrop"></div>
-    <div class="modal-card sp-menu-card">
-      <h2 id="spMenuModalTitle">メニュー</h2>
-      <div class="sp-menu-list">
-        <div class="control-group">
-          <label for="spThemeSelect">テーマ</label>
-          <select id="spThemeSelect">
-            <option value="dark">ダーク</option>
-            <option value="light">ライト</option>
-          </select>
-        </div>
-
-        <div class="control-group">
-          <label for="spServiceSelect">再生先</label>
-          <select id="spServiceSelect"></select>
-        </div>
-
-        <button id="spOpenServiceModalBtn" class="btn-secondary" type="button">再生先設定</button>
-        <button id="spToggleSearchPanelBtn" class="btn-accent" type="button">検索を閉じる</button>
-        <button id="spAddShelfBtn" class="btn-primary" type="button">＋ 新しい棚を追加</button>
-        <button id="spOpenBackupModalBtn" class="btn-secondary" type="button">データ入出力・DB削除</button>
-        <button id="spOpenPolicyModalBtn" class="btn-ghost" type="button">ポリシー確認</button>
-      </div>
-      <div class="modal-footer">
-        <button type="button" id="closeSpMenuBtn" class="btn-ghost">閉じる</button>
-      </div>
-    </div>
-  </div>
-
   <main class="main-container">
     <!-- 棚タブ切り替えバー -->
     <nav class="shelf-tabs-bar" aria-label="棚の切り替え">
@@ -83,7 +58,7 @@
       </div>
     </nav>
 
-    <!-- 位置移動モード案内バー -->
+    <!-- スマホ向け並び替えモード案内バー -->
     <div id="moveModeBanner" class="move-mode-banner hidden" role="status" aria-live="polite">
       <div class="move-mode-text">
         <strong id="moveModeTitle">位置移動モード</strong>
@@ -145,7 +120,7 @@
     <div class="modal-backdrop"></div>
     <div class="modal-card modal-card-wide">
       <h2 id="consentModalTitle">ご利用前の確認（ローカルDB・著作権ポリシー）</h2>
-      <p class="modal-desc">My Record Shelf v5.1 をご利用いただくにあたり、以下の内容をご確認ください。</p>
+      <p class="modal-desc">My Record Shelf v4 をご利用いただくにあたり、以下の内容をご確認ください。</p>
 
       <div class="policy-box">
         <h3>1. ローカルデータベース（IndexedDB / localStorage）の構築許諾</h3>
@@ -289,6 +264,24 @@
           <button type="submit" class="btn-accent">保存する</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- タッチ操作向けアクションシート（スマホ・タッチ入力時） -->
+  <div id="actionSheetModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="actionSheetTitle">
+    <div class="modal-backdrop" id="closeActionSheetBackdrop"></div>
+    <div class="modal-card action-sheet-card">
+      <h2 id="actionSheetTitle">ジャケット操作</h2>
+      <p id="actionSheetSubtitle" class="modal-desc"></p>
+      <div class="action-sheet-list">
+        <button type="button" id="sheetOpenLinkBtn" class="btn-accent">リンクを開く</button>
+        <button type="button" id="sheetMoveBtn" class="btn-secondary">位置を移動する</button>
+        <button type="button" id="sheetEditBtn" class="btn-secondary">編集・画像追加・棚移動</button>
+        <button type="button" id="sheetDeleteBtn" class="btn-ghost btn-danger">棚から削除</button>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="closeActionSheetBtn" class="btn-ghost">閉じる</button>
+      </div>
     </div>
   </div>
 
