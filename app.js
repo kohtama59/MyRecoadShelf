@@ -1,8 +1,8 @@
-const APP_VERSION = "v5";
-const STORAGE_KEY_CONSENT = "record_shelf_consent_v5";
-const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v5";
-const STORAGE_KEY_SERVICE = "record_shelf_service_v5";
-const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v5";
+const APP_VERSION = "v5.1";
+const STORAGE_KEY_CONSENT = "record_shelf_consent_v5_1";
+const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v5_1";
+const STORAGE_KEY_SERVICE = "record_shelf_service_v5_1";
+const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v5_1";
 const STORAGE_KEY_ACTIVE_SHELF = "record_shelf_active_shelf_v2";
 const STORAGE_KEY_THEME = "record_shelf_theme_v1";
 const STORAGE_KEY_SEARCH_OPEN = "record_shelf_search_open_v3";
@@ -491,9 +491,19 @@ async function bootApplication() {
   if (isAppBooted) return;
   isAppBooted = true;
 
-  await seedInitialDataIfEmpty();
-  renderTabs();
-  await loadAndRenderShelf();
+  try {
+    await seedInitialDataIfEmpty();
+    renderTabs();
+    await loadAndRenderShelf();
+  } catch (err) {
+    console.error("Boot error:", err);
+    if (!shelves || shelves.length === 0) {
+      shelves = [{ id: "shelf-default", name: "マイコレクション", createdAt: Date.now() }];
+      activeShelfId = shelves[0].id;
+    }
+    renderTabs();
+    renderShelf();
+  }
 
   let resizeTimer;
   window.addEventListener("resize", () => {
