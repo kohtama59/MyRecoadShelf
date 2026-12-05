@@ -640,10 +640,14 @@ button:disabled {
    ========================================= */
 .shelf-wrapper {
   margin-top: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .shelf-body {
   display: flex;
+  width: 100%;
+  min-width: 0;
   flex-direction: column;
   gap: 28px;
 }
@@ -655,6 +659,8 @@ button:disabled {
 
 .shelf-row-items {
   display: grid;
+  width: 100%;
+  min-width: 0;
   gap: 22px;
   padding: 0 20px;
   align-items: end;
@@ -1119,8 +1125,21 @@ button:disabled {
     display: none;
   }
 
+  .shelf-wrapper,
+  .shelf-body,
+  .shelf-tier,
+  .shelf-row-items {
+    width: 100%;
+    min-width: 0;
+  }
+
   .shelf-row-items {
     padding: 0 8px;
     gap: 10px;
+  }
+
+  .jacket-card {
+    max-width: 100%;
+    min-width: 0;
   }
 }

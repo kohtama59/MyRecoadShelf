@@ -1,6 +1,6 @@
 // IndexedDB ラッパー（棚一覧・ジャケットアイテム・並び順・比率・Blob画像のローカル保存）
 const DB_NAME = "MyRecordShelfDB";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_SHELVES = "shelves";
 const STORE_ITEMS = "items";
 
@@ -20,8 +20,15 @@ function openDatabase() {
       if (!db.objectStoreNames.contains(STORE_SHELVES)) {
         db.createObjectStore(STORE_SHELVES, { keyPath: "id" });
       }
+      let itemStore;
       if (!db.objectStoreNames.contains(STORE_ITEMS)) {
-        const itemStore = db.createObjectStore(STORE_ITEMS, { keyPath: "id" });
+        itemStore = db.createObjectStore(STORE_ITEMS, { keyPath: "id" });
+      } else {
+        itemStore = event.target.transaction.objectStore(STORE_ITEMS);
+      }
+
+      // 既存DBにも shelfId インデックスが存在することを保証する。
+      if (!itemStore.indexNames.contains("shelfId")) {
         itemStore.createIndex("shelfId", "shelfId", { unique: false });
       }
     };

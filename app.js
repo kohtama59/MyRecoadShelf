@@ -1,4 +1,4 @@
-const APP_VERSION = "v5.3";
+const APP_VERSION = "v5.4.1";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -525,32 +525,42 @@ closeSafariNoticeBtn.addEventListener("click", closeSafariNoticeModal);
 // DB構築を含むアプリ本体の起動
 async function bootApplication() {
   if (isAppBooted) return;
-  isAppBooted = true;
 
   try {
     await seedInitialDataIfEmpty();
     renderTabs();
     await loadAndRenderShelf();
+    isAppBooted = true;
   } catch (err) {
     console.error("Boot error:", err);
+    isAppBooted = false;
+    statusText.textContent = "棚の読み込みに失敗しました。ページを再読み込みしてください。データ自体は削除していません。";
     if (!shelves || shelves.length === 0) {
       shelves = [{ id: "shelf-default", name: "マイコレクション", createdAt: Date.now() }];
       activeShelfId = shelves[0].id;
     }
     renderTabs();
+    currentItems = [];
     renderShelf();
+    return;
   }
 
+  // iOS Safariはアドレスバーの表示/非表示や表示モード変更で
+  // visualViewport と window の resize 発火が異なることがあるため両方監視する。
   let resizeTimer;
-  window.addEventListener("resize", () => {
-    if (window.innerWidth > 768) {
-      closeSpMenuModal();
-    }
+  const refreshShelfLayout = () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      if (window.innerWidth > 768) closeSpMenuModal();
       renderShelf();
-    }, 150);
-  });
+    }, 120);
+  };
+  window.addEventListener("resize", refreshShelfLayout, { passive: true });
+  window.addEventListener("orientationchange", refreshShelfLayout, { passive: true });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", refreshShelfLayout, { passive: true });
+  }
+  window.addEventListener("pageshow", refreshShelfLayout, { passive: true });
 }
 
 // 初期化（同意チェックを先に行い、未同意ならDB構築前にポップアップ提示）
@@ -667,7 +677,14 @@ async function loadAndRenderShelf() {
 
 // 画面幅に応じた1段あたりの列数決定
 function getColumnsCount() {
-  const width = shelfBody.clientWidth || window.innerWidth;
+  // 棚本体の幅を優先し、描画直後などで幅が未確定なら親要素を参照する。
+  const width = Math.round(
+    shelfBody.getBoundingClientRect().width ||
+    shelfBody.parentElement?.getBoundingClientRect().width ||
+    document.documentElement.clientWidth ||
+    window.innerWidth ||
+    360
+  );
   if (width < 460) return 2;
   if (width < 700) return 3;
   if (width < 920) return 4;
