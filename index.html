@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Record Shelf v6.4</title>
-  <link rel="stylesheet" href="style.css?v=6.4" />
+  <title>My Record Shelf v6.5</title>
+  <link rel="stylesheet" href="style.css?v=6.5" />
 </head>
 <body>
   <header class="app-header">
     <div class="header-inner">
       <div class="brand-row">
         <div class="brand">
-          <h1>My Record Shelf <span class="version-badge">v6.4</span></h1>
+          <h1>My Record Shelf <span class="version-badge">v6.5</span></h1>
           <span class="subtitle">Local Music Collection</span>
         </div>
         <button id="menuModalBtn" class="menu-modal-btn" type="button" aria-label="メニューを開く">
@@ -66,7 +66,7 @@
         <button id="spOpenServiceModalBtn" class="btn-secondary" type="button">再生先設定</button>
         <button id="spToggleSearchPanelBtn" class="btn-accent" type="button">検索を閉じる</button>
         <button id="spAddShelfBtn" class="btn-primary" type="button">＋ 新しい棚を追加</button>
-        <button id="spWallpaperBtn" class="btn-secondary" type="button">現在の棚の壁紙を設定</button>
+        <button id="spWallpaperBtn" class="btn-secondary" type="button">背景設定</button>
         <button id="spOpenBackupModalBtn" class="btn-secondary" type="button">データ入出力・DB削除</button>
         <button id="spOpenPolicyModalBtn" class="btn-ghost" type="button">ポリシー確認</button>
       </div>
@@ -81,16 +81,25 @@
     <nav class="shelf-tabs-bar" aria-label="棚の切り替え">
       <div id="shelfTabs" class="shelf-tabs"></div>
       <div class="shelf-actions">
-        <button id="wallpaperBtn" class="btn-ghost" type="button" title="現在の棚の壁紙を設定">壁紙設定</button>
-        <input id="wallpaperFileInput" type="file" accept="image/*" hidden />
-        <select id="wallpaperModeSelect" class="wallpaper-mode-select" aria-label="壁紙の表示方法" title="壁紙の表示方法">
-          <option value="fit">フィット</option><option value="repeat">タイル</option>
-        </select>
-        <button id="clearWallpaperBtn" class="btn-ghost" type="button" title="現在の棚の壁紙を解除">壁紙解除</button>
+        <button id="toggleWallpaperSettingsBtn" class="btn-ghost" type="button" aria-expanded="false" aria-controls="wallpaperSettingsPanel">＋ 背景設定</button>
         <button id="renameShelfBtn" class="btn-ghost" type="button" title="現在の棚の名前を変更">棚名変更</button>
         <button id="deleteShelfBtn" class="btn-ghost btn-danger" type="button" title="現在の棚を削除">棚を削除</button>
       </div>
     </nav>
+
+    <!-- 背景設定（開閉可能） -->
+    <section id="wallpaperSettingsPanel" class="wallpaper-settings-panel collapsed" aria-label="背景設定">
+      <div class="wallpaper-settings-row">
+        <button id="wallpaperBtn" class="btn-secondary" type="button" title="現在の棚の背景画像を設定">背景画像を選択</button>
+        <input id="wallpaperFileInput" type="file" accept="image/*" hidden />
+        <label class="wallpaper-mode-label" for="wallpaperModeSelect">表示方法</label>
+        <select id="wallpaperModeSelect" class="wallpaper-mode-select" aria-label="背景画像の表示方法" title="背景画像の表示方法">
+          <option value="fit">フィット</option><option value="repeat">タイル</option>
+        </select>
+        <button id="clearWallpaperBtn" class="btn-ghost" type="button" title="現在の棚の背景画像を解除">背景を解除</button>
+      </div>
+      <p class="wallpaper-settings-note">背景画像は棚ごとに保存され、画面全体に表示されます。</p>
+    </section>
 
     <!-- 位置移動モード案内バー -->
     <div id="moveModeBanner" class="move-mode-banner hidden" role="status" aria-live="polite">
@@ -157,7 +166,7 @@
     <div class="modal-backdrop"></div>
     <div class="modal-card modal-card-wide">
       <h2 id="consentModalTitle">ご利用前の確認（ローカルDB・著作権ポリシー）</h2>
-      <p class="modal-desc">My Record Shelf v6.4 をご利用いただくにあたり、以下の内容をご確認ください。</p>
+      <p class="modal-desc">My Record Shelf v6.5 をご利用いただくにあたり、以下の内容をご確認ください。</p>
 
       <div class="policy-box">
         <h3>1. データの保存について</h3>
@@ -405,7 +414,7 @@
   </div>
 
   <!-- すべてのモーダル要素を構築してからアプリ本体を実行する -->
-  <script src="db.js?v=6.4"></script>
-  <script src="app.js?v=6.4"></script>
+  <script src="db.js?v=6.5"></script>
+  <script src="app.js?v=6.5"></script>
 </body>
 </html>

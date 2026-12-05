@@ -1,4 +1,4 @@
-const APP_VERSION = "v6.4";
+const APP_VERSION = "v6.5";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -34,6 +34,7 @@ const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v5_3";
 const STORAGE_KEY_ACTIVE_SHELF = "record_shelf_active_shelf_v2";
 const STORAGE_KEY_THEME = "record_shelf_theme_v1";
 const STORAGE_KEY_SEARCH_OPEN = "record_shelf_search_open_v3";
+const STORAGE_KEY_WALLPAPER_OPEN = "record_shelf_wallpaper_open_v1";
 
 const PRESET_SERVICES = [
   { id: "spotify", name: "Spotify", template: "https://open.spotify.com/search/{query}" },
@@ -71,6 +72,8 @@ const renameShelfBtn = document.getElementById("renameShelfBtn");
 const deleteShelfBtn = document.getElementById("deleteShelfBtn");
 const shelfTabs = document.getElementById("shelfTabs");
 const wallpaperBtn = document.getElementById("wallpaperBtn");
+const toggleWallpaperSettingsBtn = document.getElementById("toggleWallpaperSettingsBtn");
+const wallpaperSettingsPanel = document.getElementById("wallpaperSettingsPanel");
 const wallpaperFileInput = document.getElementById("wallpaperFileInput");
 const wallpaperModeSelect = document.getElementById("wallpaperModeSelect");
 const clearWallpaperBtn = document.getElementById("clearWallpaperBtn");
@@ -405,6 +408,13 @@ function applySearchPanelState(isOpen) {
   }
 }
 
+// 背景設定パネルの開閉状態
+function applyWallpaperSettingsState(isOpen) {
+  wallpaperSettingsPanel.classList.toggle("collapsed", !isOpen);
+  toggleWallpaperSettingsBtn.textContent = isOpen ? "背景設定を閉じる" : "＋ 背景設定";
+  toggleWallpaperSettingsBtn.setAttribute("aria-expanded", String(isOpen));
+}
+
 // 棚の追加処理（PC・SP共通）
 async function createNewShelfFlow() {
   const name = prompt("新しい棚の名前を入力してください（例: 邦楽、アニソン、お気に入り）:");
@@ -647,6 +657,20 @@ async function init() {
   const initialSearchOpen = savedSearchOpen === null ? true : savedSearchOpen === "true";
   applySearchPanelState(initialSearchOpen);
 
+  const savedWallpaperOpen = safeStorageGet(STORAGE_KEY_WALLPAPER_OPEN);
+  const initialWallpaperOpen = savedWallpaperOpen === "true";
+  applyWallpaperSettingsState(initialWallpaperOpen);
+  const onToggleWallpaperSettings = (forceOpen = null) => {
+    const nextOpen = forceOpen === null ? wallpaperSettingsPanel.classList.contains("collapsed") : Boolean(forceOpen);
+    safeStorageSet(STORAGE_KEY_WALLPAPER_OPEN, String(nextOpen));
+    applyWallpaperSettingsState(nextOpen);
+  };
+  toggleWallpaperSettingsBtn.addEventListener("click", () => onToggleWallpaperSettings());
+  spWallpaperBtn.addEventListener("click", () => {
+    closeSpMenuModal();
+    onToggleWallpaperSettings(true);
+  });
+
   const onToggleSearch = () => {
     const nextOpen = searchPanel.classList.contains("collapsed");
     safeStorageSet(STORAGE_KEY_SEARCH_OPEN, String(nextOpen));
@@ -753,11 +777,17 @@ function applyShelfWallpaper() {
   const shelf = shelves.find((s) => s.id === activeShelfId);
   const data = isSafeImageDataUrl(shelf?.wallpaperDataUrl) ? shelf.wallpaperDataUrl : null;
   const repeat = shelf?.wallpaperMode === "repeat";
-  shelfBody.style.backgroundImage = data ? `url("${data}")` : "none";
-  shelfBody.style.backgroundRepeat = repeat ? "repeat" : "no-repeat";
-  shelfBody.style.backgroundSize = repeat ? "auto" : "contain";
-  shelfBody.style.backgroundPosition = "center";
-  shelfBody.classList.toggle("has-wallpaper", Boolean(data));
+
+  // 背景は棚本体ではなくページ全体に適用。グラデーションを下層に残す。
+  document.body.style.backgroundImage = data
+    ? `url("${data}"), var(--bg-page-grad)`
+    : "var(--bg-page-grad)";
+  document.body.style.backgroundRepeat = data && repeat ? "repeat, no-repeat" : "no-repeat, no-repeat";
+  document.body.style.backgroundSize = data && repeat ? "auto, 100% 100%" : "contain, 100% 100%";
+  document.body.style.backgroundPosition = "center center, center center";
+  document.body.style.backgroundAttachment = "fixed, fixed";
+  document.body.classList.toggle("has-wallpaper", Boolean(data));
+
   wallpaperModeSelect.value = repeat ? "repeat" : "fit";
   clearWallpaperBtn.disabled = !data;
 }
@@ -1148,7 +1178,7 @@ function openWallpaperPicker() {
 }
 
 wallpaperBtn.addEventListener("click", openWallpaperPicker);
-spWallpaperBtn.addEventListener("click", () => { closeSpMenuModal(); openWallpaperPicker(); });
+
 wallpaperFileInput.addEventListener("change", async () => {
   const file = wallpaperFileInput.files?.[0];
   wallpaperFileInput.value = "";
