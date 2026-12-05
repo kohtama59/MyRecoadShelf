@@ -217,22 +217,13 @@ body {
   color: var(--text-sub);
 }
 
-.hamburger-btn {
+.menu-modal-btn {
   display: none;
   background: var(--bg-tab);
   color: var(--text-main);
   border: 1px solid var(--border-input);
-  padding: 6px 10px;
-  font-size: 1.1rem;
-  line-height: 1;
-}
-
-.drawer-header-mobile {
-  display: none;
-}
-
-.menu-backdrop {
-  display: none;
+  padding: 6px 12px;
+  font-size: 0.84rem;
 }
 
 .controls {
@@ -1004,10 +995,28 @@ button:disabled {
   color: var(--text-sub);
 }
 
-.action-sheet-list {
+.sp-menu-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+}
+
+.sp-menu-list .control-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.sp-menu-list .control-group label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.sp-menu-list > button {
+  width: 100%;
+  text-align: left;
 }
 
 .custom-service-list {
@@ -1075,7 +1084,7 @@ button:disabled {
   margin-top: 18px;
 }
 
-/* スマホ表示（768px以下）：縦並びメニュー＆横はみ出し防止 */
+/* スマホ表示（768px以下）：メニューモーダルボタン表示・PCバー非表示 */
 @media (max-width: 768px) {
   .app-header {
     padding: 10px 14px;
@@ -1084,13 +1093,6 @@ button:disabled {
   .main-container {
     padding: 0 12px;
     margin-top: 14px;
-  }
-
-  .header-inner {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
   }
 
   .brand-row {
@@ -1106,71 +1108,15 @@ button:disabled {
     font-size: 1.1rem;
   }
 
-  .hamburger-btn {
+  .menu-modal-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
   }
 
-  .menu-backdrop.open {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.55);
-    z-index: 35;
-  }
-
   .controls {
     display: none;
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(82vw, 300px);
-    background: var(--bg-modal);
-    border-left: 1px solid var(--border-input);
-    padding: 16px;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: 10px;
-    z-index: 40;
-    overflow-y: auto;
-    box-shadow: -10px 0 28px rgba(0, 0, 0, 0.45);
-  }
-
-  .controls.open {
-    display: flex;
-  }
-
-  .controls > button {
-    width: 100%;
-    text-align: left;
-    flex-shrink: 0;
-  }
-
-  .drawer-header-mobile {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-weight: 700;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .control-group {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
-    width: 100%;
-  }
-
-  .control-group select {
-    width: 100%;
-    max-width: none;
   }
 
   .shelf-row-items {
