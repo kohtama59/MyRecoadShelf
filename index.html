@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Record Shelf v5.4.1</title>
+  <title>My Record Shelf v5.5</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="header-inner">
       <div class="brand-row">
         <div class="brand">
-          <h1>My Record Shelf <span class="version-badge">v5.4.1</span></h1>
+          <h1>My Record Shelf <span class="version-badge">v5.5</span></h1>
           <span class="subtitle">Local Music Collection</span>
         </div>
         <button id="menuModalBtn" class="menu-modal-btn" type="button" aria-label="メニューを開く">
@@ -103,7 +103,7 @@
         <input
           type="text"
           id="searchInput"
-          placeholder="検索キーワードを入力（例: Daft Punk, 宇多田ヒカル）"
+          placeholder="検索キーワードを入力（例: HANA, Daft Punk, 宇多田ヒカル）"
         />
         <button id="searchBtn" class="btn-accent" type="button">検索</button>
         <button id="openCustomModalBtn" class="btn-secondary" type="button" title="APIで見つからない曲を自分で登録">＋ 手動・画像登録</button>
@@ -145,16 +145,26 @@
     <div class="modal-backdrop"></div>
     <div class="modal-card modal-card-wide">
       <h2 id="consentModalTitle">ご利用前の確認（ローカルDB・著作権ポリシー）</h2>
-      <p class="modal-desc">My Record Shelf v5.4.1 をご利用いただくにあたり、以下の内容をご確認ください。</p>
+      <p class="modal-desc">My Record Shelf v5.5 をご利用いただくにあたり、以下の内容をご確認ください。</p>
 
       <div class="policy-box">
-        <h3>1. ローカルデータベース（IndexedDB / localStorage）の構築許諾</h3>
-        <p>本アプリは、棚の構成・ジャケット情報・登録した画像ファイル・設定内容を、外部サーバーではなく<strong>お使いのブラウザ内（IndexedDB および localStorage）</strong>に保存・構築します。</p>
+        <h3>1. データの保存について</h3>
+        <p>棚の構成、登録した作品情報、手動で追加した画像、設定内容は、お使いのブラウザ内（IndexedDB / localStorage）に保存されます。アプリ運営者のサーバーへ作品棚や手動登録画像を送信する機能はありません。ブラウザの設定・容量・利用環境によってデータが消失する場合があるため、大切なデータは定期的にJSON形式でバックアップしてください。</p>
       </div>
 
       <div class="policy-box">
-        <h3>2. 著作権・外部サービス利用に関するポリシー</h3>
-        <p>ジャケット画像や楽曲・作品情報の登録、カスタムリンク先URLの設定、および外部データベース（MusicBrainz / Cover Art Archive）や各音楽配信サービスの利用にあたっては、私的利用の範囲や各サービスの利用規約・著作権法を遵守のうえ、利用者ご自身の責任で管理してください。</p>
+        <h3>2. 検索情報・ジャケット画像について</h3>
+        <p>作品・アーティスト情報の検索にはApple iTunes Search APIを利用します。ジャケット画像はMusicBrainz / Cover Art Archiveで作品とアーティストの一致を確認できた場合に限り、外部URLから表示します。Appleから取得した画像は使用・保存しません。検索結果や画像は外部サービスの提供状況・内容に依存し、表示されない場合や情報が正確でない場合があります。外部サービスへの通信では、各サービスに接続情報が送信されます。</p>
+      </div>
+
+      <div class="policy-box">
+        <h3>3. 著作権・利用者が登録する情報について</h3>
+        <p>利用者が手動で登録する画像・作品情報・リンク先URLについては、利用者自身が必要な権利を有していること、または適法に利用できることを確認してください。個人的な利用を目的とする場合も、著作権法や各サービスの利用規約を遵守してください。本アプリは画像等の利用許諾を付与するものではありません。</p>
+      </div>
+
+      <div class="policy-box">
+        <h3>4. 免責事項</h3>
+        <p>本アプリは現状有姿で提供され、開発者は検索情報の正確性、外部サービスの継続性、特定目的への適合性を保証しません。外部サービスの停止、通信環境・端末・ブラウザの設定、利用者が登録したコンテンツやリンク先など、開発者の責めに帰すことのできない事由により生じた損害について、開発者は責任を負いません。ただし、開発者に故意または過失がある場合その他法令上責任を免れない場合は、この限りではありません。</p>
       </div>
 
       <div id="consentSafariNotice" class="backup-warning hidden">
@@ -168,7 +178,7 @@
 
       <label class="checkbox-row" for="consentAgreeCheck">
         <input type="checkbox" id="consentAgreeCheck" />
-        <span>上記（ローカルDBの構築および著作権ポリシー）に同意する</span>
+        <span>上記（データ保存・外部サービス・著作権・免責事項）に同意する</span>
       </label>
 
       <div id="consentDeclinedMsg" class="status-text"></div>
