@@ -1,4 +1,4 @@
-const APP_VERSION = "v5.9";
+const APP_VERSION = "v6.0";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -1277,7 +1277,7 @@ function requestAppleAlbumSearch(query, mode, attributeOverride = null) {
     const callbackName = `__mrsAppleSearch_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const params = new URLSearchParams({
       term: query,
-      country: "jp",
+      country: "jp", // 日本向けAppleカタログに限定
       entity: "album",
       limit: "200",
       lang: "ja_jp",
@@ -1370,13 +1370,36 @@ function releaseGroupMatchesAlbumTitle(rg, query) {
   return titles.some((title) => title === q || title.includes(q) || q.includes(title));
 }
 
+// 日本語検索ではMusicBrainzの日本語別名を優先して表示する。
+// localeだけに依存せず、実際に日本語文字を含む別名も拾う。
+function getPreferredJapaneseTitle(rg, fallback = "") {
+  const aliases = Array.isArray(rg?.aliases) ? rg.aliases.filter((alias) => alias?.name) : [];
+  const japaneseAliases = aliases.filter((alias) =>
+    alias.locale === "ja" || hasJapaneseText(alias.name)
+  );
+  japaneseAliases.sort((a, b) => {
+    const aHasJapanese = hasJapaneseText(a.name) ? 1 : 0;
+    const bHasJapanese = hasJapaneseText(b.name) ? 1 : 0;
+    if (aHasJapanese !== bHasJapanese) return bHasJapanese - aHasJapanese;
+    const aLocale = a.locale === "ja" ? 1 : 0;
+    const bLocale = b.locale === "ja" ? 1 : 0;
+    if (aLocale !== bLocale) return bLocale - aLocale;
+    return Number(Boolean(b.primary)) - Number(Boolean(a.primary));
+  });
+  return japaneseAliases[0]?.name || rg?.title || fallback || "（タイトル不明）";
+}
+
 function mapMusicBrainzGroupToResult(rg) {
+  const credits = Array.isArray(rg["artist-credit"]) ? rg["artist-credit"] : [];
+  const japaneseCredit = credits.map((credit) => credit?.name || "").find(hasJapaneseText);
   return {
     ...rg,
     id: rg.id,
     musicBrainzId: rg.id,
-    title: rg.title || "（タイトル不明）",
-    "artist-credit": Array.isArray(rg["artist-credit"]) ? rg["artist-credit"] : [],
+    title: getPreferredJapaneseTitle(rg),
+    "artist-credit": japaneseCredit
+      ? [{ name: japaneseCredit, joinphrase: "" }]
+      : credits,
     "first-release-date": rg["first-release-date"] || "",
     "primary-type": rg["primary-type"] || "Album",
     "secondary-types": rg["secondary-types"] || []
@@ -1433,7 +1456,7 @@ function getMusicBrainzArtistNames(rg) {
   return credits.flatMap((ac) => [ac?.name, ac?.artist?.name]).filter(Boolean).map(normalizeMatchText);
 }
 
-function matchMusicBrainzRelease(appleResult, musicBrainzGroups) {
+function matchMusicBrainzRelease(appleResult, musicBrainzGroups, preferredQueryTitle = "") {
   const title = normalizeMatchText(appleResult.collectionName);
   const baseTitle = normalizeReleaseTitle(appleResult.collectionName);
   const artist = normalizeMatchText(appleResult.artistName);
@@ -1451,6 +1474,7 @@ function matchMusicBrainzRelease(appleResult, musicBrainzGroups) {
     let titleScore = 0;
     if (mbTitles.some((candidate) => candidate.exact === title)) titleScore = 4;
     else if (baseTitle && mbTitles.some((candidate) => candidate.base === baseTitle)) titleScore = 3;
+    else if (preferredQueryTitle && mbTitles.some((candidate) => candidate.exact === normalizeMatchText(preferredQueryTitle))) titleScore = 3;
     if (!titleScore) continue;
 
     // アーティストはクレジット全体の完全一致に加え、複数名義・表記差を許容。
@@ -1593,7 +1617,7 @@ async function fetchSearchPage(requestId = searchRequestId) {
             try {
               const data = await requestAppleAlbumSearch(title, "title", "albumTerm");
               return (data.results || []).filter((item) => item.collectionName && item.artistName &&
-                artistQueryScore(item.artistName, artist) > 0 && releaseGroupMatchesAlbumTitle({ title: item.collectionName }, title));
+                artistQueryScore(item.artistName, artist) > 0);
             } catch (error) {
               console.warn("Split Apple album search failed:", error);
               return [];
@@ -1616,13 +1640,20 @@ async function fetchSearchPage(requestId = searchRequestId) {
         mbGroups = mbGroups.concat(targetedGroups.filter((rg) => !seen.has(rg.id)));
       }
 
+      const queryCandidates = lastSearchMode === "all" ? splitArtistAlbumQuery(lastQuery) : [];
       const mappedAppleResults = appleResults.map((item) => {
-        const mb = matchMusicBrainzRelease(item, mbGroups);
+        const matchedCandidate = queryCandidates.find(({ artist, title }) =>
+          artistQueryScore(item.artistName, artist) > 0 &&
+          mbGroups.some((rg) => musicBrainzGroupMatchesArtistQuery(rg, artist) && releaseGroupMatchesAlbumTitle(rg, title))
+        );
+        const mb = matchMusicBrainzRelease(item, mbGroups, matchedCandidate?.title || "") ||
+          (matchedCandidate ? mbGroups.find((rg) => musicBrainzGroupMatchesArtistQuery(rg, matchedCandidate.artist) && releaseGroupMatchesAlbumTitle(rg, matchedCandidate.title)) : null);
+        const localizedArtist = mb?.["artist-credit"]?.map((credit) => credit?.name || "").find(hasJapaneseText);
         return {
           id: mb?.id || `apple-${item.collectionId || item.trackId || normalizeMatchText(item.collectionName + item.artistName)}`,
           musicBrainzId: mb?.id || null,
-          title: item.collectionName,
-          "artist-credit": [{ name: item.artistName, joinphrase: "" }],
+          title: mb ? getPreferredJapaneseTitle(mb, item.collectionName) : item.collectionName,
+          "artist-credit": [{ name: localizedArtist || item.artistName, joinphrase: "" }],
           "first-release-date": item.releaseDate ? item.releaseDate.slice(0, 10) : "",
           "primary-type": mb?.["primary-type"] || "Album",
           "secondary-types": mb?.["secondary-types"] || [],
