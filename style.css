@@ -1156,3 +1156,14 @@ button:disabled {
 .cover-candidate span { font-size: 12px; }
 .result-cover-choice { grid-column: 2 / 4; justify-self: start; font-size: 12px; padding: 5px 9px; }
 @media (max-width: 600px) { .wallpaper-mode-select { max-width: 100%; } }
+
+.boot-error-panel {
+  margin: 18px auto;
+  padding: 16px;
+  max-width: 760px;
+  border: 1px solid var(--danger-color, #b85b5b);
+  border-radius: 10px;
+  background: var(--panel-bg, rgba(120, 40, 40, 0.08));
+}
+.boot-error-panel p { margin: 8px 0 14px; line-height: 1.6; }
+.boot-error-panel button:disabled { opacity: 0.6; cursor: wait; }

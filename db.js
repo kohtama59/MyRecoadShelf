@@ -8,13 +8,34 @@ const STORE_ITEMS = "items";
 function openDatabase() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
-      reject(new Error("IndexedDB is not supported in this browser."));
+      reject(new Error("このブラウザではIndexedDBを利用できません。通常のブラウズモードで開いてください。"));
       return;
     }
 
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let settled = false;
+    let blockedTimer = null;
+    const finishError = (error) => {
+      if (settled) return;
+      settled = true;
+      if (blockedTimer) clearTimeout(blockedTimer);
+      reject(error);
+    };
+
+    let request;
+    try {
+      request = indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (error) {
+      finishError(error);
+      return;
+    }
+
     request.onblocked = () => {
       console.warn("IndexedDB open is blocked by another tab.");
+      if (!blockedTimer) {
+        blockedTimer = setTimeout(() => {
+          finishError(new Error("別のタブがデータベースを使用中のため、読み込みが待機しています。他のMy Record Shelfタブを閉じて再試行してください。"));
+        }, 10000);
+      }
     };
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
@@ -33,10 +54,16 @@ function openDatabase() {
     };
     request.onsuccess = () => {
       const db = request.result;
+      if (settled) {
+        db.close();
+        return;
+      }
+      settled = true;
+      if (blockedTimer) clearTimeout(blockedTimer);
       db.onversionchange = () => db.close();
       resolve(db);
     };
-    request.onerror = () => reject(request.error || new Error("Unable to open local database."));
+    request.onerror = () => finishError(request.error || new Error("ローカルデータベースを開けませんでした。"));
   });
 }
 

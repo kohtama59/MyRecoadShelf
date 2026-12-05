@@ -1,4 +1,4 @@
-const APP_VERSION = "v5.7";
+const APP_VERSION = "v5.8";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -95,6 +95,9 @@ const searchSortSelect = document.getElementById("searchSortSelect");
 const statusText = document.getElementById("statusText");
 const searchResults = document.getElementById("searchResults");
 const shelfBody = document.getElementById("shelfBody");
+const bootErrorPanel = document.getElementById("bootErrorPanel");
+const bootErrorMessage = document.getElementById("bootErrorMessage");
+const retryBootBtn = document.getElementById("retryBootBtn");
 
 // 初回同意＆Safari注意モーダル関連
 const consentModal = document.getElementById("consentModal");
@@ -166,6 +169,7 @@ let activeObjectUrls = [];
 let customServices = [];
 let movingSourceItemId = null;
 let isAppBooted = false;
+let isBooting = false;
 
 // 検索状態
 const searchCache = new Map();
@@ -420,15 +424,9 @@ async function createNewShelfFlow() {
 
 // 初期データ（DB空時・初期化時）
 async function seedInitialDataIfEmpty() {
-  try {
-    shelves = await dbGetAll(STORE_SHELVES);
-  } catch (err) {
-    console.warn("DB read failed, using in-memory fallback:", err);
-    shelves = [{ id: "shelf-default", name: "マイコレクション", createdAt: Date.now() }];
-    activeShelfId = shelves[0].id;
-    currentItems = [];
-    return;
-  }
+  // 読み込み失敗を「空のDB」と誤認して初期データを作らない。
+  // 失敗は呼び出し元へ伝え、既存データに触れず再試行を案内する。
+  shelves = await dbGetAll(STORE_SHELVES);
 
   if (shelves.length === 0) {
     const defaultShelf = {
@@ -552,25 +550,33 @@ closeSafariNoticeBtn.addEventListener("click", closeSafariNoticeModal);
 
 // DB構築を含むアプリ本体の起動
 async function bootApplication() {
-  if (isAppBooted) return;
+  if (isAppBooted || isBooting) return;
+  isBooting = true;
+  if (bootErrorPanel) bootErrorPanel.classList.add("hidden");
+  if (retryBootBtn) retryBootBtn.disabled = true;
 
   try {
     await seedInitialDataIfEmpty();
+    const savedActiveShelfId = safeStorageGet(STORAGE_KEY_ACTIVE_SHELF);
+    activeShelfId = shelves.some((shelf) => shelf.id === savedActiveShelfId)
+      ? savedActiveShelfId
+      : (shelves[0]?.id || null);
     renderTabs();
     await loadAndRenderShelf();
     isAppBooted = true;
   } catch (err) {
     console.error("Boot error:", err);
     isAppBooted = false;
-    statusText.textContent = "棚の読み込みに失敗しました。ページを再読み込みしてください。データ自体は削除していません。";
-    if (!shelves || shelves.length === 0) {
-      shelves = [{ id: "shelf-default", name: "マイコレクション", createdAt: Date.now() }];
-      activeShelfId = shelves[0].id;
+    const message = err?.message || "原因を特定できませんでした。";
+    if (bootErrorMessage) {
+      bootErrorMessage.textContent = `${message} 保存データは削除・初期化していません。他のアプリタブを閉じてから再試行してください。`;
     }
-    renderTabs();
-    currentItems = [];
-    renderShelf();
+    if (bootErrorPanel) bootErrorPanel.classList.remove("hidden");
+    statusText.textContent = "棚の読み込みに失敗しました。保存データは変更していません。";
     return;
+  } finally {
+    isBooting = false;
+    if (retryBootBtn) retryBootBtn.disabled = false;
   }
 
   // iOS Safariはアドレスバーの表示/非表示や表示モード変更で
@@ -589,6 +595,10 @@ async function bootApplication() {
     window.visualViewport.addEventListener("resize", refreshShelfLayout, { passive: true });
   }
   window.addEventListener("pageshow", refreshShelfLayout, { passive: true });
+}
+
+if (retryBootBtn) {
+  retryBootBtn.addEventListener("click", () => bootApplication());
 }
 
 // 初期化（同意チェックを先に行い、未同意ならDB構築前にポップアップ提示）
@@ -1307,7 +1317,7 @@ function requestAppleAlbumSearch(query, mode) {
 async function fetchMusicBrainzMatches(query, mode) {
   try {
     const mbQuery = buildMusicBrainzQuery(query, mode);
-    const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(mbQuery)}&fmt=json&limit=100`;
+    const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(mbQuery)}&fmt=json&inc=aliases&limit=100`;
     const res = await fetch(url, { headers: { "Accept": "application/json" } });
     if (!res.ok) return [];
     const data = await res.json();
@@ -1376,16 +1386,15 @@ function matchMusicBrainzRelease(appleResult, musicBrainzGroups) {
   let best = null;
   let bestScore = 0;
   for (const rg of musicBrainzGroups) {
-    const mbTitle = normalizeMatchText(rg.title);
-    const mbBaseTitle = normalizeReleaseTitle(rg.title);
+    const mbTitles = [rg.title, ...(Array.isArray(rg.aliases) ? rg.aliases.map((alias) => alias?.name) : [])]
+      .filter(Boolean).map((value) => ({ exact: normalizeMatchText(value), base: normalizeReleaseTitle(value) }));
     const artistNames = getMusicBrainzArtistNames(rg);
 
-    // 作品名は完全一致、または「Deluxe Edition」等の版表記を除いた一致を要求。
+    // MusicBrainzの別名も照合し、日本語題・英語題が同じRelease Groupへ結び付くようにする。
+    // 曖昧な部分一致では統合せず、別名を含む完全一致を基本とする。
     let titleScore = 0;
-    if (mbTitle === title) titleScore = 4;
-    else if (baseTitle && mbBaseTitle === baseTitle) titleScore = 3;
-    else if (mbTitle && title.length >= 6 && mbTitle.length >= 6 &&
-      (mbTitle.startsWith(title) || title.startsWith(mbTitle))) titleScore = 2;
+    if (mbTitles.some((candidate) => candidate.exact === title)) titleScore = 4;
+    else if (baseTitle && mbTitles.some((candidate) => candidate.base === baseTitle)) titleScore = 3;
     if (!titleScore) continue;
 
     // アーティストはクレジット全体の完全一致に加え、複数名義・表記差を許容。
@@ -1411,7 +1420,7 @@ async function fetchMusicBrainzMatchesForAppleResults(appleResults) {
   );
   const query = clauses.join(" OR ");
   try {
-    const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(query)}&fmt=json&limit=100`;
+    const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(query)}&fmt=json&inc=aliases&limit=100`;
     const res = await fetch(url, { headers: { "Accept": "application/json" } });
     if (!res.ok) return [];
     const data = await res.json();
@@ -1444,6 +1453,35 @@ function isAlreadyInCurrentShelf(rgId, title, artist) {
       item.artist.trim().toLowerCase() === artist.trim().toLowerCase()
     );
   });
+}
+
+function hasJapaneseText(value) {
+  return /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(String(value || ""));
+}
+
+// 同一MusicBrainz Release Groupは国・言語違いのAppleカタログ結果を1件にまとめる。
+// IDがない結果は、タイトルとアーティストが正規化後に完全一致する場合だけ統合する。
+function collapseDuplicateSearchResults(groups) {
+  const byKey = new Map();
+  for (const group of groups) {
+    const artist = (group["artist-credit"] || []).map((credit) => credit?.name || "").join("");
+    const key = group.musicBrainzId
+      ? `mb:${group.musicBrainzId}`
+      : `exact:${normalizeMatchText(artist)}::${normalizeMatchText(group.title)}`;
+    const current = byKey.get(key);
+    if (!current) {
+      byKey.set(key, group);
+      continue;
+    }
+    const currentJapanese = hasJapaneseText(current.title);
+    const candidateJapanese = hasJapaneseText(group.title);
+    if ((!currentJapanese && candidateJapanese) ||
+        (currentJapanese === candidateJapanese &&
+          String(group["first-release-date"] || "9999") < String(current["first-release-date"] || "9999"))) {
+      byKey.set(key, group);
+    }
+  }
+  return [...byKey.values()];
 }
 
 async function startNewSearch() {
@@ -1492,7 +1530,7 @@ async function fetchSearchPage(requestId = searchRequestId) {
         const seen = new Set(mbGroups.map((rg) => rg.id));
         mbGroups = mbGroups.concat(targetedGroups.filter((rg) => !seen.has(rg.id)));
       }
-      results = appleResults.map((item) => {
+      const mappedResults = appleResults.map((item) => {
         const mb = matchMusicBrainzRelease(item, mbGroups);
         return {
           id: mb?.id || `apple-${item.collectionId || item.trackId || normalizeMatchText(item.collectionName + item.artistName)}`,
@@ -1505,6 +1543,7 @@ async function fetchSearchPage(requestId = searchRequestId) {
           appleCollectionId: item.collectionId || null
         };
       });
+      results = collapseDuplicateSearchResults(mappedResults);
       searchCache.set(cacheKey, results);
       if (searchCache.size > 20) searchCache.delete(searchCache.keys().next().value);
     }
