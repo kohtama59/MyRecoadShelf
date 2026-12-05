@@ -1862,8 +1862,7 @@ importJsonInput.addEventListener("change", async () => {
 // ローカルDBの削除（初期化）
 resetDbBtn.addEventListener("click", async () => {
   const confirmed = confirm(
-    "ローカルDB（棚・ジャケット・自前画像）をすべて削除して初期状態に戻します。
-この操作は取り消せません。よろしいですか？"
+    "ローカルDB（棚・ジャケット・自前画像）をすべて削除して初期状態に戻します。\nこの操作は取り消せません。よろしいですか？"
   );
   if (!confirmed) return;
 
