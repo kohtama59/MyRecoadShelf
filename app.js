@@ -1,4 +1,4 @@
-const APP_VERSION = "v5.8";
+const APP_VERSION = "v5.9";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -569,7 +569,7 @@ async function bootApplication() {
     isAppBooted = false;
     const message = err?.message || "原因を特定できませんでした。";
     if (bootErrorMessage) {
-      bootErrorMessage.textContent = `${message} 保存データは削除・初期化していません。他のアプリタブを閉じてから再試行してください。`;
+      bootErrorMessage.textContent = `${message} 保存データは削除・初期化していません。別タブをすべて閉じて再試行してください。改善しない場合は、このエラー文を控えてください。`;
     }
     if (bootErrorPanel) bootErrorPanel.classList.remove("hidden");
     statusText.textContent = "棚の読み込みに失敗しました。保存データは変更していません。";
@@ -1272,7 +1272,7 @@ function buildMusicBrainzQuery(rawQuery, mode) {
   return escapedPhrase;
 }
 
-function requestAppleAlbumSearch(query, mode) {
+function requestAppleAlbumSearch(query, mode, attributeOverride = null) {
   return new Promise((resolve, reject) => {
     const callbackName = `__mrsAppleSearch_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const params = new URLSearchParams({
@@ -1283,8 +1283,8 @@ function requestAppleAlbumSearch(query, mode) {
       lang: "ja_jp",
       callback: callbackName
     });
-    if (mode === "artist") params.set("attribute", "artistTerm");
-    if (mode === "title") params.set("attribute", "albumTerm");
+    const attribute = attributeOverride || (mode === "artist" ? "artistTerm" : mode === "title" ? "albumTerm" : null);
+    if (attribute) params.set("attribute", attribute);
 
     const script = document.createElement("script");
     let settled = false;
@@ -1325,6 +1325,62 @@ async function fetchMusicBrainzMatches(query, mode) {
   } catch {
     return [];
   }
+}
+
+// 「アーティスト名 アルバム名」の複合検索候補を作る。
+// すべての空白位置を試すことで、アーティスト名自体に空白がある場合も拾う。
+function splitArtistAlbumQuery(query) {
+  const words = String(query || "").trim().split(/\s+/u).filter(Boolean);
+  if (words.length < 2) return [];
+  const candidates = [];
+  for (let i = 1; i < words.length; i++) {
+    const artist = words.slice(0, i).join(" ");
+    const title = words.slice(i).join(" ");
+    if (artist && title) candidates.push({ artist, title });
+  }
+  // 短すぎる断片を避け、候補数を抑えてAPI負荷を制限する。
+  return candidates
+    .filter((item) => normalizeMatchText(item.artist).length >= 2 && normalizeMatchText(item.title).length >= 2)
+    .slice(0, 4);
+}
+
+async function fetchMusicBrainzCombinedMatches(query) {
+  const candidates = splitArtistAlbumQuery(query);
+  if (!candidates.length) return [];
+  const quote = (value) => String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const clauses = candidates.map(({ artist, title }) =>
+    `(artist:"${quote(artist)}" AND releasegroup:"${quote(title)}")`
+  );
+  try {
+    const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(clauses.join(" OR "))}&fmt=json&inc=aliases&limit=100`;
+    const res = await fetch(url, { headers: { "Accept": "application/json" } });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data["release-groups"] || [];
+  } catch {
+    return [];
+  }
+}
+
+function releaseGroupMatchesAlbumTitle(rg, query) {
+  const q = normalizeMatchText(query);
+  if (!q) return false;
+  const titles = [rg?.title, ...(Array.isArray(rg?.aliases) ? rg.aliases.map((alias) => alias?.name) : [])]
+    .filter(Boolean).map(normalizeMatchText);
+  return titles.some((title) => title === q || title.includes(q) || q.includes(title));
+}
+
+function mapMusicBrainzGroupToResult(rg) {
+  return {
+    ...rg,
+    id: rg.id,
+    musicBrainzId: rg.id,
+    title: rg.title || "（タイトル不明）",
+    "artist-credit": Array.isArray(rg["artist-credit"]) ? rg["artist-credit"] : [],
+    "first-release-date": rg["first-release-date"] || "",
+    "primary-type": rg["primary-type"] || "Album",
+    "secondary-types": rg["secondary-types"] || []
+  };
 }
 
 function normalizeMatchText(value) {
@@ -1510,19 +1566,48 @@ async function fetchSearchPage(requestId = searchRequestId) {
     let results = searchCache.get(cacheKey);
 
     if (!results) {
-      const appleData = await requestAppleAlbumSearch(lastQuery, lastSearchMode);
-      if (requestId !== searchRequestId) return;
-      let appleResults = (appleData.results || []).filter((item) => item.collectionName && item.artistName);
-      if (lastSearchMode === "artist") {
-        appleResults = appleResults
-          .map((item) => ({ item, score: artistQueryScore(item.artistName, lastQuery) }))
-          .filter((entry) => entry.score > 0)
-          .sort((a, b) => b.score - a.score)
-          .map((entry) => entry.item);
+      let appleResults = [];
+      let mbGroups = [];
+
+      // まず入力全体で検索する。
+      try {
+        const appleData = await requestAppleAlbumSearch(lastQuery, lastSearchMode);
+        if (requestId !== searchRequestId) return;
+        appleResults.push(...(appleData.results || []).filter((item) => item.collectionName && item.artistName));
+      } catch (error) {
+        console.warn("Primary Apple search failed:", error);
       }
 
-      let mbGroups = appleResults.length ? await fetchMusicBrainzMatches(lastQuery, lastSearchMode) : [];
+      if (lastSearchMode === "artist") {
+        appleResults = appleResults
+          .filter((item) => artistQueryScore(item.artistName, lastQuery) > 0);
+        mbGroups = await fetchMusicBrainzMatches(lastQuery, "artist");
+      } else if (lastSearchMode === "title") {
+        mbGroups = await fetchMusicBrainzMatches(lastQuery, "title");
+      } else {
+        // 「星野源 ばかのうた」のような複合語は、作品名側でもAppleを検索し、
+        // アーティスト名で絞る。作品名とアーティスト名を同時に指定したMB検索も行う。
+        const candidates = splitArtistAlbumQuery(lastQuery);
+        if (candidates.length) {
+          const titleSearches = await Promise.all(candidates.map(async ({ artist, title }) => {
+            try {
+              const data = await requestAppleAlbumSearch(title, "title", "albumTerm");
+              return (data.results || []).filter((item) => item.collectionName && item.artistName &&
+                artistQueryScore(item.artistName, artist) > 0 && releaseGroupMatchesAlbumTitle({ title: item.collectionName }, title));
+            } catch (error) {
+              console.warn("Split Apple album search failed:", error);
+              return [];
+            }
+          }));
+          appleResults.push(...titleSearches.flat());
+          mbGroups = await fetchMusicBrainzCombinedMatches(lastQuery);
+        } else {
+          mbGroups = await fetchMusicBrainzMatches(lastQuery, "all");
+        }
+      }
       if (requestId !== searchRequestId) return;
+
+      // Apple結果をMusicBrainz作品IDへ結び付ける。複合検索で取得したMB結果も照合対象に含める。
       const initialMatches = appleResults.reduce((count, item) => count + (matchMusicBrainzRelease(item, mbGroups) ? 1 : 0), 0);
       if (appleResults.length && initialMatches < Math.min(appleResults.length, 8)) {
         const targetedGroups = await fetchMusicBrainzMatchesForAppleResults(appleResults);
@@ -1530,7 +1615,8 @@ async function fetchSearchPage(requestId = searchRequestId) {
         const seen = new Set(mbGroups.map((rg) => rg.id));
         mbGroups = mbGroups.concat(targetedGroups.filter((rg) => !seen.has(rg.id)));
       }
-      const mappedResults = appleResults.map((item) => {
+
+      const mappedAppleResults = appleResults.map((item) => {
         const mb = matchMusicBrainzRelease(item, mbGroups);
         return {
           id: mb?.id || `apple-${item.collectionId || item.trackId || normalizeMatchText(item.collectionName + item.artistName)}`,
@@ -1543,7 +1629,27 @@ async function fetchSearchPage(requestId = searchRequestId) {
           appleCollectionId: item.collectionId || null
         };
       });
-      results = collapseDuplicateSearchResults(mappedResults);
+
+      // 複合検索でMusicBrainzにだけ存在する作品も候補に加える。
+      let directMbResults = [];
+      if (lastSearchMode === "all" && splitArtistAlbumQuery(lastQuery).length) {
+        directMbResults = mbGroups
+          .filter((rg) => splitArtistAlbumQuery(lastQuery).some(({ artist, title }) =>
+            musicBrainzGroupMatchesArtistQuery(rg, artist) && releaseGroupMatchesAlbumTitle(rg, title)))
+          .map(mapMusicBrainzGroupToResult);
+      } else if (lastSearchMode === "artist" && appleResults.length === 0) {
+        directMbResults = mbGroups.filter((rg) => musicBrainzGroupMatchesArtistQuery(rg, lastQuery)).map(mapMusicBrainzGroupToResult);
+      } else if (lastSearchMode === "title" && appleResults.length === 0) {
+        directMbResults = mbGroups.filter((rg) => releaseGroupMatchesAlbumTitle(rg, lastQuery)).map(mapMusicBrainzGroupToResult);
+      }
+
+      const combined = [...mappedAppleResults, ...directMbResults];
+      const byId = new Map();
+      for (const item of combined) {
+        const key = item.musicBrainzId ? `mb:${item.musicBrainzId}` : `apple:${item.id}`;
+        if (!byId.has(key)) byId.set(key, item);
+      }
+      results = collapseDuplicateSearchResults([...byId.values()]);
       searchCache.set(cacheKey, results);
       if (searchCache.size > 20) searchCache.delete(searchCache.keys().next().value);
     }
@@ -1553,36 +1659,17 @@ async function fetchSearchPage(requestId = searchRequestId) {
     if (fetchedGroups.length === 0) {
       filterBar.classList.add("hidden");
       searchResults.innerHTML = "";
-      statusText.textContent = lastSearchMode === "artist"
-        ? `「${lastQuery}」と一致するアーティストが見つかりませんでした。アーティスト名を正式名称で入力するか、表記を変えてお試しください。`
-        : "見つかりませんでした。検索語を変えるか、「＋ 手動・画像登録」をお試しください。";
+      statusText.textContent = "見つかりませんでした。アーティスト名と作品名を空白で区切るか、どちらか一方だけでも検索してみてください。";
       return;
     }
 
     renderFilterButtons();
     renderSearchResults();
-    statusText.textContent = `${fetchedGroups.length}件を表示中（最大200件）。ジャケット画像はMusicBrainzで一致した作品のみ表示します。`;
+    statusText.textContent = `${fetchedGroups.length}件を表示中。アーティスト名＋作品名の複合検索にも対応しています。`;
   } catch (err) {
     if (requestId !== searchRequestId) return;
-    try {
-      const mbGroups = await fetchMusicBrainzMatches(lastQuery, lastSearchMode);
-      if (requestId !== searchRequestId) return;
-      const filteredGroups = lastSearchMode === "artist"
-        ? mbGroups.filter((group) => musicBrainzGroupMatchesArtistQuery(group, lastQuery))
-        : mbGroups;
-      fetchedGroups = filteredGroups.map((rg) => ({ ...rg, musicBrainzId: rg.id }));
-      if (!fetchedGroups.length) {
-        filterBar.classList.add("hidden");
-        searchResults.innerHTML = "";
-        statusText.textContent = "検索サービスに接続できないか、一致する作品がありませんでした。時間をおいて再試行してください。";
-        return;
-      }
-      renderFilterButtons();
-      renderSearchResults();
-      statusText.textContent = `Apple検索に接続できなかったため、MusicBrainzの結果 ${fetchedGroups.length}件を表示中です。`;
-    } catch {
-      statusText.textContent = "検索中にエラーが発生しました。少し時間をおいて再試行してください。";
-    }
+    console.error("Search failed:", err);
+    statusText.textContent = `検索中にエラーが発生しました。${err?.message || "時間をおいて再試行してください。"}`;
   }
 }
 
