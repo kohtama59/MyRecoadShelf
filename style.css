@@ -1218,3 +1218,38 @@ body.has-wallpaper .app-header { background: rgba(20,18,16,.80); }
 @media (max-width: 560px) {
   .selected-artist-heading { align-items: flex-start; flex-direction: column; }
 }
+
+
+/* v6.6: タッチ端末では編集・削除・外部リンク操作を常時表示する */
+@media (hover: none), (pointer: coarse) {
+  .jacket-card { cursor: default; }
+  .jacket-card:hover { transform: none; }
+  .jacket-card:hover .jacket-label { opacity: 1; }
+  .card-actions {
+    display: flex;
+    top: 6px;
+    right: 6px;
+    gap: 5px;
+  }
+  .card-action-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 15px;
+    border-radius: 8px;
+  }
+}
+
+.shelf-order-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .shelf-actions {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .shelf-order-btn {
+    min-height: 34px;
+  }
+}

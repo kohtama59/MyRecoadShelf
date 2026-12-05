@@ -1,4 +1,4 @@
-const APP_VERSION = "v6.5";
+const APP_VERSION = "v6.6";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -70,6 +70,8 @@ const openBackupModalBtn = document.getElementById("openBackupModalBtn");
 const openPolicyModalBtn = document.getElementById("openPolicyModalBtn");
 const renameShelfBtn = document.getElementById("renameShelfBtn");
 const deleteShelfBtn = document.getElementById("deleteShelfBtn");
+const moveShelfPrevBtn = document.getElementById("moveShelfPrevBtn");
+const moveShelfNextBtn = document.getElementById("moveShelfNextBtn");
 const shelfTabs = document.getElementById("shelfTabs");
 const wallpaperBtn = document.getElementById("wallpaperBtn");
 const toggleWallpaperSettingsBtn = document.getElementById("toggleWallpaperSettingsBtn");
@@ -420,19 +422,23 @@ async function createNewShelfFlow() {
   const name = prompt("新しい棚の名前を入力してください（例: 邦楽、アニソン、お気に入り）:");
   if (!name || !name.trim()) return;
 
+  const orderedExistingShelves = [...shelves]
+    .sort(compareShelfOrder)
+    .map((shelf, index) => ({ ...shelf, order: index }));
   const newShelf = {
     id: makeBackupId("shelf"),
     name: name.trim(),
-    createdAt: Date.now()
+    createdAt: Date.now(),
+    order: orderedExistingShelves.length
   };
   try {
-    await dbPut(STORE_SHELVES, newShelf);
+    await dbPutMany(STORE_SHELVES, [...orderedExistingShelves, newShelf]);
   } catch (err) {
     console.error("Shelf creation failed:", err);
     alert("棚を保存できませんでした。ブラウザの保存容量を確認してください。");
     return;
   }
-  shelves.push(newShelf);
+  shelves = [...orderedExistingShelves, newShelf];
   activeShelfId = newShelf.id;
   safeStorageSet(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
   renderTabs();
@@ -450,7 +456,8 @@ async function seedInitialDataIfEmpty() {
     const defaultShelf = {
       id: makeBackupId("shelf"),
       name: "マイコレクション",
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      order: 0
     };
     await dbPut(STORE_SHELVES, defaultShelf);
     shelves = [defaultShelf];
@@ -482,7 +489,7 @@ async function seedInitialDataIfEmpty() {
       createdAt: Date.now() - 1000
     });
   } else {
-    shelves.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    shelves.sort(compareShelfOrder);
   }
 
   const savedShelfId = safeStorageGet(STORAGE_KEY_ACTIVE_SHELF);
@@ -727,8 +734,41 @@ function openItemLink(item) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+// 棚の並び順。order未導入の既存データは従来どおり作成日時で並べる。
+function compareShelfOrder(a, b) {
+  const aHasOrder = Number.isFinite(Number(a.order));
+  const bHasOrder = Number.isFinite(Number(b.order));
+  if (aHasOrder && bHasOrder && Number(a.order) !== Number(b.order)) {
+    return Number(a.order) - Number(b.order);
+  }
+  if (aHasOrder !== bHasOrder) return aHasOrder ? -1 : 1;
+  return (a.createdAt || 0) - (b.createdAt || 0);
+}
+
+// 現在選択中の棚を前後へ移動。DBへの保存は単一トランザクション。
+async function moveActiveShelfBy(delta) {
+  const currentIndex = shelves.findIndex((shelf) => shelf.id === activeShelfId);
+  const targetIndex = currentIndex + delta;
+  if (currentIndex < 0 || targetIndex < 0 || targetIndex >= shelves.length) return;
+
+  const nextShelves = shelves.map((shelf) => ({ ...shelf }));
+  const [movedShelf] = nextShelves.splice(currentIndex, 1);
+  nextShelves.splice(targetIndex, 0, movedShelf);
+  nextShelves.forEach((shelf, index) => { shelf.order = index; });
+
+  try {
+    await dbPutMany(STORE_SHELVES, nextShelves);
+    shelves = nextShelves;
+    renderTabs();
+  } catch (err) {
+    console.error("Shelf order update failed:", err);
+    alert("棚の順番を保存できませんでした。元の順番を維持しています。");
+  }
+}
+
 // 棚タブの描画
 function renderTabs() {
+  shelves.sort(compareShelfOrder);
   shelfTabs.innerHTML = "";
   shelves.forEach((shelf) => {
     const btn = document.createElement("button");
@@ -747,6 +787,11 @@ function renderTabs() {
     shelfTabs.appendChild(btn);
   });
 
+  const activeIndex = shelves.findIndex((shelf) => shelf.id === activeShelfId);
+  moveShelfPrevBtn.disabled = activeIndex <= 0;
+  moveShelfNextBtn.disabled = activeIndex < 0 || activeIndex >= shelves.length - 1;
+  moveShelfPrevBtn.style.display = shelves.length > 1 ? "inline-block" : "none";
+  moveShelfNextBtn.style.display = shelves.length > 1 ? "inline-block" : "none";
   deleteShelfBtn.style.display = shelves.length > 1 ? "inline-block" : "none";
 }
 
@@ -1001,11 +1046,24 @@ function createJacketCard(item) {
   const actions = document.createElement("div");
   actions.className = "card-actions";
 
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "card-action-btn open-btn";
+  openBtn.textContent = "↗";
+  openBtn.title = "再生先で開く";
+  openBtn.setAttribute("aria-label", "再生先で開く");
+  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openItemLink(item);
+  });
+
   const editBtn = document.createElement("button");
   editBtn.type = "button";
   editBtn.className = "card-action-btn edit-btn";
   editBtn.textContent = "✎";
   editBtn.title = "画像を追加・編集・比率・カスタムURL・棚移動";
+  editBtn.setAttribute("aria-label", "作品を編集");
   editBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   editBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -1017,12 +1075,14 @@ function createJacketCard(item) {
   delBtn.className = "card-action-btn delete-btn";
   delBtn.textContent = "×";
   delBtn.title = "棚から削除";
+  delBtn.setAttribute("aria-label", "棚から削除");
   delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   delBtn.addEventListener("click", async (e) => {
     e.stopPropagation();
     await deleteJacketItem(item.id);
   });
 
+  actions.appendChild(openBtn);
   actions.appendChild(editBtn);
   actions.appendChild(delBtn);
 
@@ -1045,6 +1105,10 @@ function createJacketCard(item) {
       return;
     }
 
+    // タッチ端末ではジャケット本体のタップで外部アプリへ遷移させない。
+    // 外部リンクはカード上の「↗」ボタンから明示的に開く。
+    const touchUi = window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches;
+    if (touchUi) return;
     openItemLink(item);
   });
 
@@ -1234,6 +1298,9 @@ clearWallpaperBtn.addEventListener("click", async () => {
     alert("壁紙を解除できませんでした。もう一度お試しください。");
   }
 });
+
+moveShelfPrevBtn.addEventListener("click", () => moveActiveShelfBy(-1));
+moveShelfNextBtn.addEventListener("click", () => moveActiveShelfBy(1));
 
 addShelfBtn.addEventListener("click", createNewShelfFlow);
 spAddShelfBtn.addEventListener("click", async () => {
@@ -2495,6 +2562,7 @@ function normalizeBackupShelf(rawShelf, index, usedIds) {
       id,
       name: String(rawShelf.name || `棚 ${index + 1}`).trim().slice(0, 100) || `棚 ${index + 1}`,
       createdAt: Number.isFinite(Number(rawShelf.createdAt)) ? Number(rawShelf.createdAt) : Date.now() + index,
+      order: Number.isFinite(Number(rawShelf.order)) ? Number(rawShelf.order) : index,
       wallpaperDataUrl,
       wallpaperMode: rawShelf.wallpaperMode === "repeat" ? "repeat" : "fit"
     }
@@ -2738,6 +2806,13 @@ importJsonInput.addEventListener("change", async () => {
       const existingShelves = await dbGetAll(STORE_SHELVES);
       const existingItems = await dbGetAll(STORE_ITEMS);
       const shelvesToWrite = [];
+      existingShelves.sort(compareShelfOrder);
+      existingShelves.forEach((shelf, index) => {
+        if (!Number.isFinite(Number(shelf.order))) {
+          shelf.order = index;
+          shelvesToWrite.push(shelf);
+        }
+      });
       const shelfNameKey = (name) => String(name || "").normalize("NFKC").trim().toLocaleLowerCase();
       const shelfMap = new Map();
 
@@ -2753,7 +2828,7 @@ importJsonInput.addEventListener("change", async () => {
             shelvesToWrite.push(matched);
           }
         } else {
-          const created = { ...importedShelf, id: makeBackupId("shelf", index) };
+          const created = { ...importedShelf, id: makeBackupId("shelf", index), order: existingShelves.length };
           existingShelves.push(created);
           shelvesToWrite.push(created);
           shelfMap.set(importedShelf.id, created.id);
@@ -2799,7 +2874,7 @@ importJsonInput.addEventListener("change", async () => {
       await dbWriteBatch(shelvesToWrite, itemsToAdd);
       databaseCommitted = true;
       importedNewItemCount = itemsToAdd.length;
-      shelves = existingShelves.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      shelves = existingShelves.sort(compareShelfOrder);
     }
 
     if (data.preferences && typeof data.preferences === "object") {
