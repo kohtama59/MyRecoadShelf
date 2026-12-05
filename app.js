@@ -1,4 +1,4 @@
-const APP_VERSION = "v5.6";
+const APP_VERSION = "v5.7";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -94,8 +94,6 @@ const typeFilterButtons = document.getElementById("typeFilterButtons");
 const searchSortSelect = document.getElementById("searchSortSelect");
 const statusText = document.getElementById("statusText");
 const searchResults = document.getElementById("searchResults");
-const loadMoreWrapper = document.getElementById("loadMoreWrapper");
-const loadMoreBtn = document.getElementById("loadMoreBtn");
 const shelfBody = document.getElementById("shelfBody");
 
 // 初回同意＆Safari注意モーダル関連
@@ -170,15 +168,15 @@ let movingSourceItemId = null;
 let isAppBooted = false;
 
 // 検索状態
-const SEARCH_LIMIT = 20;
 const searchCache = new Map();
 let lastQuery = "";
 let lastSearchMode = "all";
-let searchOffset = 0;
-let searchTotalCount = 0;
 let fetchedGroups = [];
 let selectedTypeFilter = "ALL";
 let selectedSortOrder = "relevance";
+let searchRequestId = 0;
+let customPreviewUrl = null;
+let editPreviewUrl = null;
 
 // ドラッグ＆ドロップ・タッチ・編集状態
 let draggedItemId = null;
@@ -207,6 +205,10 @@ function sanitizeHttpUrl(raw) {
   } catch {
     return null;
   }
+}
+
+function isSafeImageDataUrl(value) {
+  return typeof value === "string" && /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i.test(value);
 }
 
 // 縦横比のサニタイズ＆画像自然比率計算
@@ -291,7 +293,16 @@ function loadCustomServices() {
   try {
     const raw = safeStorageGet(STORAGE_KEY_CUSTOM_SERVICES);
     const parsed = raw ? JSON.parse(raw) : [];
-    customServices = Array.isArray(parsed) ? parsed : [];
+    customServices = Array.isArray(parsed) ? parsed.filter((service) => {
+      if (!service || typeof service !== "object") return false;
+      const name = String(service.name || "").trim();
+      const template = String(service.template || "").trim();
+      return Boolean(name && sanitizeHttpUrl(template.replaceAll("{query}", "test")));
+    }).map((service) => ({
+      id: String(service.id || `custom-srv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+      name: String(service.name).trim().slice(0, 60),
+      template: String(service.template).trim()
+    })) : [];
   } catch {
     customServices = [];
   }
@@ -357,13 +368,14 @@ function renderCustomServiceList() {
 
 // テーマ適用
 function applyTheme(theme) {
-  const resolved = theme === "system"
+  const safeTheme = ["system", "light", "dark"].includes(theme) ? theme : "system";
+  const resolved = safeTheme === "system"
     ? (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
-    : theme;
+    : safeTheme;
   if (resolved === "light") document.documentElement.setAttribute("data-theme", "light");
   else document.documentElement.removeAttribute("data-theme");
-  themeSelect.value = theme;
-  spThemeSelect.value = theme;
+  themeSelect.value = safeTheme;
+  spThemeSelect.value = safeTheme;
 }
 
 // 検索パネル開閉適用
@@ -387,11 +399,17 @@ async function createNewShelfFlow() {
   if (!name || !name.trim()) return;
 
   const newShelf = {
-    id: "shelf-" + Date.now(),
+    id: makeBackupId("shelf"),
     name: name.trim(),
     createdAt: Date.now()
   };
-  await dbPut(STORE_SHELVES, newShelf);
+  try {
+    await dbPut(STORE_SHELVES, newShelf);
+  } catch (err) {
+    console.error("Shelf creation failed:", err);
+    alert("棚を保存できませんでした。ブラウザの保存容量を確認してください。");
+    return;
+  }
   shelves.push(newShelf);
   activeShelfId = newShelf.id;
   safeStorageSet(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
@@ -414,7 +432,7 @@ async function seedInitialDataIfEmpty() {
 
   if (shelves.length === 0) {
     const defaultShelf = {
-      id: "shelf-" + Date.now(),
+      id: makeBackupId("shelf"),
       name: "マイコレクション",
       createdAt: Date.now()
     };
@@ -586,9 +604,14 @@ async function init() {
   spThemeSelect.addEventListener("change", () => onThemeChange(spThemeSelect.value));
   if (window.matchMedia) {
     const systemThemeQuery = window.matchMedia("(prefers-color-scheme: light)");
-    systemThemeQuery.addEventListener?.("change", () => {
+    const onSystemThemeChange = () => {
       if ((safeStorageGet(STORAGE_KEY_THEME) || "system") === "system") applyTheme("system");
-    });
+    };
+    if (typeof systemThemeQuery.addEventListener === "function") {
+      systemThemeQuery.addEventListener("change", onSystemThemeChange);
+    } else if (typeof systemThemeQuery.addListener === "function") {
+      systemThemeQuery.addListener(onSystemThemeChange);
+    }
   }
 
   loadCustomServices();
@@ -651,10 +674,10 @@ function buildItemOpenUrl(item) {
   const allServices = getAllServices();
   const current = allServices.find((s) => s.id === serviceSelect.value) || PRESET_SERVICES[0];
 
-  if (current.template.includes("{query}")) {
-    return current.template.replaceAll("{query}", query);
-  }
-  return `${current.template}${query}`;
+  const candidate = current.template.includes("{query}")
+    ? current.template.replaceAll("{query}", query)
+    : `${current.template}${query}`;
+  return sanitizeHttpUrl(candidate) || PRESET_SERVICES[0].template.replace("{query}", query);
 }
 
 function openItemLink(item) {
@@ -707,16 +730,17 @@ function getColumnsCount() {
   return 5;
 }
 
-// 棚ごとの壁紙を適用（画像データは棚レコードに保存）
+// 棚ごとの壁紙を適用。旧データの "cover" は互換性のため「フィット」として扱う。
 function applyShelfWallpaper() {
   const shelf = shelves.find((s) => s.id === activeShelfId);
-  const data = shelf?.wallpaperDataUrl;
+  const data = isSafeImageDataUrl(shelf?.wallpaperDataUrl) ? shelf.wallpaperDataUrl : null;
+  const repeat = shelf?.wallpaperMode === "repeat";
   shelfBody.style.backgroundImage = data ? `url("${data}")` : "none";
-  shelfBody.style.backgroundRepeat = shelf?.wallpaperMode === "repeat" ? "repeat" : "no-repeat";
-  shelfBody.style.backgroundSize = shelf?.wallpaperMode === "repeat" ? "auto" : "cover";
+  shelfBody.style.backgroundRepeat = repeat ? "repeat" : "no-repeat";
+  shelfBody.style.backgroundSize = repeat ? "auto" : "contain";
   shelfBody.style.backgroundPosition = "center";
   shelfBody.classList.toggle("has-wallpaper", Boolean(data));
-  wallpaperModeSelect.value = shelf?.wallpaperMode === "repeat" ? "repeat" : "cover";
+  wallpaperModeSelect.value = repeat ? "repeat" : "fit";
   clearWallpaperBtn.disabled = !data;
 }
 
@@ -892,8 +916,8 @@ function createJacketCard(item) {
   if (item.imageBlob instanceof Blob) {
     imgSrc = URL.createObjectURL(item.imageBlob);
     activeObjectUrls.push(imgSrc);
-  } else if (item.coverUrl) {
-    imgSrc = item.coverUrl;
+  } else if (sanitizeHttpUrl(item.coverUrl)) {
+    imgSrc = sanitizeHttpUrl(item.coverUrl);
   }
 
   if (imgSrc) {
@@ -934,6 +958,7 @@ function createJacketCard(item) {
   editBtn.className = "card-action-btn edit-btn";
   editBtn.textContent = "✎";
   editBtn.title = "画像を追加・編集・比率・カスタムURL・棚移動";
+  editBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   editBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     openEditModal(item);
@@ -944,6 +969,7 @@ function createJacketCard(item) {
   delBtn.className = "card-action-btn delete-btn";
   delBtn.textContent = "×";
   delBtn.title = "棚から削除";
+  delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   delBtn.addEventListener("click", async (e) => {
     e.stopPropagation();
     await deleteJacketItem(item.id);
@@ -984,9 +1010,14 @@ async function deleteJacketItem(itemId) {
     movingSourceItemId = null;
     moveModeBanner.classList.add("hidden");
   }
-  await dbDelete(STORE_ITEMS, itemId);
-  await loadAndRenderShelf();
-  renderSearchResults();
+  try {
+    await dbDelete(STORE_ITEMS, itemId);
+    await loadAndRenderShelf();
+    renderSearchResults();
+  } catch (err) {
+    console.error("Item deletion failed:", err);
+    alert("ジャケットを削除できませんでした。もう一度お試しください。");
+  }
 }
 
 // 棚内アイテムの並び順変更＆IndexedDB永続化
@@ -995,6 +1026,7 @@ async function reorderShelfItems(sourceId, targetId) {
   const toIndex = currentItems.findIndex((item) => item.id === targetId);
   if (fromIndex === -1 || toIndex === -1) return;
 
+  const previousItems = currentItems.map((item) => ({ ...item }));
   const [moved] = currentItems.splice(fromIndex, 1);
   currentItems.splice(toIndex, 0, moved);
 
@@ -1002,8 +1034,15 @@ async function reorderShelfItems(sourceId, targetId) {
     item.order = idx;
   });
 
-  await dbPutMany(STORE_ITEMS, currentItems);
-  renderShelf();
+  try {
+    await dbPutMany(STORE_ITEMS, currentItems);
+    renderShelf();
+  } catch (err) {
+    currentItems = previousItems;
+    renderShelf();
+    console.error("Shelf reorder failed:", err);
+    alert("並び順を保存できませんでした。元の順序に戻しました。");
+  }
 }
 
 function createFallbackCover(item) {
@@ -1025,45 +1064,127 @@ function escapeHtml(str) {
 // 棚の追加・名前変更・削除
 async function saveActiveShelf() {
   const shelf = shelves.find((s) => s.id === activeShelfId);
-  if (shelf) await dbPut(STORE_SHELVES, shelf);
+  if (!shelf) throw new Error("対象の棚が見つかりません。");
+  await dbPut(STORE_SHELVES, shelf);
   applyShelfWallpaper();
 }
 
-function openWallpaperPicker() { wallpaperFileInput.click(); }
+function loadImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve({ image, close: () => {} });
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("画像を読み込めませんでした。"));
+    };
+    image.src = objectUrl;
+  });
+}
+
+async function imageFileToWallpaperDataUrl(file) {
+  let source = null;
+  let closeSource = () => {};
+  try {
+    if (typeof createImageBitmap === "function") {
+      try {
+        source = await createImageBitmap(file);
+        closeSource = () => source?.close?.();
+      } catch {
+        // Safariや一部形式でcreateImageBitmapが使えない場合はImage要素にフォールバック。
+      }
+    }
+    if (!source) {
+      const loaded = await loadImageFile(file);
+      source = loaded.image;
+      closeSource = loaded.close;
+    }
+
+    const width = Number(source.width || source.naturalWidth);
+    const height = Number(source.height || source.naturalHeight);
+    if (!width || !height) throw new Error("画像サイズを取得できません。");
+    const scale = Math.min(1, 1800 / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("画像処理を開始できません。");
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+    if (!dataUrl || dataUrl === "data:,") throw new Error("画像を変換できません。");
+    return dataUrl;
+  } finally {
+    closeSource();
+  }
+}
+
+function openWallpaperPicker() {
+  if (!shelves.some((s) => s.id === activeShelfId)) {
+    alert("壁紙を設定する棚がありません。");
+    return;
+  }
+  wallpaperFileInput.click();
+}
+
 wallpaperBtn.addEventListener("click", openWallpaperPicker);
 spWallpaperBtn.addEventListener("click", () => { closeSpMenuModal(); openWallpaperPicker(); });
 wallpaperFileInput.addEventListener("change", async () => {
   const file = wallpaperFileInput.files?.[0];
   wallpaperFileInput.value = "";
-  if (!file || !file.type.startsWith("image/")) return;
+  if (!file) return;
+  if (file.type && !file.type.startsWith("image/")) {
+    alert("画像ファイルを選択してください。");
+    return;
+  }
   const shelf = shelves.find((s) => s.id === activeShelfId);
   if (!shelf) return;
+
+  const previousData = shelf.wallpaperDataUrl;
+  const previousMode = shelf.wallpaperMode;
   try {
-    const source = await createImageBitmap(file);
-    const scale = Math.min(1, 1800 / Math.max(source.width, source.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(source.width * scale));
-    canvas.height = Math.max(1, Math.round(source.height * scale));
-    canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
-    source.close?.();
-    shelf.wallpaperDataUrl = canvas.toDataURL("image/jpeg", 0.82);
-    shelf.wallpaperMode = wallpaperModeSelect.value || "cover";
+    const dataUrl = await imageFileToWallpaperDataUrl(file);
+    shelf.wallpaperDataUrl = dataUrl;
+    shelf.wallpaperMode = wallpaperModeSelect.value === "repeat" ? "repeat" : "fit";
     await saveActiveShelf();
   } catch (err) {
-    alert("画像を読み込めませんでした。別の画像をお試しください。");
+    shelf.wallpaperDataUrl = previousData;
+    shelf.wallpaperMode = previousMode;
+    applyShelfWallpaper();
+    console.error("Wallpaper save failed:", err);
+    alert("壁紙を保存できませんでした。画像サイズを小さくするか、別の画像をお試しください。既存の壁紙は変更していません。");
   }
 });
+
 wallpaperModeSelect.addEventListener("change", async () => {
   const shelf = shelves.find((s) => s.id === activeShelfId);
-  if (!shelf) return;
-  shelf.wallpaperMode = wallpaperModeSelect.value === "repeat" ? "repeat" : "cover";
-  await saveActiveShelf();
+  if (!shelf || !shelf.wallpaperDataUrl) return;
+  const previousMode = shelf.wallpaperMode;
+  shelf.wallpaperMode = wallpaperModeSelect.value === "repeat" ? "repeat" : "fit";
+  try {
+    await saveActiveShelf();
+  } catch (err) {
+    shelf.wallpaperMode = previousMode;
+    applyShelfWallpaper();
+    alert("表示方法を保存できませんでした。もう一度お試しください。");
+  }
 });
+
 clearWallpaperBtn.addEventListener("click", async () => {
   const shelf = shelves.find((s) => s.id === activeShelfId);
   if (!shelf?.wallpaperDataUrl) return;
+  if (!confirm("この棚の壁紙を解除しますか？")) return;
+  const previousData = shelf.wallpaperDataUrl;
   shelf.wallpaperDataUrl = null;
-  await saveActiveShelf();
+  try {
+    await saveActiveShelf();
+  } catch (err) {
+    shelf.wallpaperDataUrl = previousData;
+    applyShelfWallpaper();
+    alert("壁紙を解除できませんでした。もう一度お試しください。");
+  }
 });
 
 addShelfBtn.addEventListener("click", createNewShelfFlow);
@@ -1078,9 +1199,17 @@ renameShelfBtn.addEventListener("click", async () => {
   const newName = prompt("新しい棚名を入力してください:", target.name);
   if (!newName || !newName.trim()) return;
 
+  const previousName = target.name;
   target.name = newName.trim();
-  await dbPut(STORE_SHELVES, target);
-  renderTabs();
+  try {
+    await dbPut(STORE_SHELVES, target);
+    renderTabs();
+  } catch (err) {
+    target.name = previousName;
+    renderTabs();
+    console.error("Shelf rename failed:", err);
+    alert("棚名を保存できませんでした。もう一度お試しください。");
+  }
 });
 
 deleteShelfBtn.addEventListener("click", async () => {
@@ -1090,10 +1219,13 @@ deleteShelfBtn.addEventListener("click", async () => {
 
   if (!confirm(`棚「${target.name}」と中のジャケットをすべて削除しますか？`)) return;
 
-  for (const item of currentItems) {
-    await dbDelete(STORE_ITEMS, item.id);
+  try {
+    await dbDeleteShelfWithItems(target.id);
+  } catch (err) {
+    console.error("Shelf deletion failed:", err);
+    alert("棚を削除できませんでした。データは変更していません。");
+    return;
   }
-  await dbDelete(STORE_SHELVES, target.id);
 
   shelves = shelves.filter((s) => s.id !== target.id);
   activeShelfId = shelves[0].id;
@@ -1189,6 +1321,42 @@ function normalizeMatchText(value) {
   return String(value || "").normalize("NFKC").toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 }
 
+// アーティスト検索は無関係な名前を部分一致で拾わない。
+// 日本語の先頭一致と、欧文の完全な単語一致（または5文字以上の単語prefix）のみ許容する。
+function artistQueryScore(candidate, query) {
+  const q = String(query || "").normalize("NFKC").trim().toLocaleLowerCase();
+  const c = String(candidate || "").normalize("NFKC").trim().toLocaleLowerCase();
+  const qCompact = normalizeMatchText(q);
+  const cCompact = normalizeMatchText(c);
+  if (!qCompact || !cCompact) return 0;
+  if (qCompact === cCompact) return 3;
+
+  const hasJapanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(q);
+  if (hasJapanese && cCompact.startsWith(qCompact) && qCompact.length >= 2) return 2;
+
+  const splitNames = (value) => value.split(/\s*(?:&|\+|、|,|;|\/|\||×|\b(?:feat(?:uring)?|ft|with|vs)\b)\s*/iu)
+    .map((part) => part.trim()).filter(Boolean);
+  const queryTokens = q.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const nameTokens = splitNames(c).flatMap((part) => part.split(/[^\p{L}\p{N}]+/u)).filter(Boolean);
+  const tokenCompact = nameTokens.map(normalizeMatchText);
+  if (queryTokens.length > 1) {
+    const normalizedQueryTokens = queryTokens.map(normalizeMatchText);
+    if (normalizedQueryTokens.every((token) => tokenCompact.includes(token))) return 2;
+  } else {
+    const token = qCompact;
+    if (tokenCompact.includes(token)) return 2;
+    if (/^[a-z0-9]+$/i.test(q) && token.length >= 5 && tokenCompact.some((name) => name.startsWith(token))) return 1;
+  }
+  return 0;
+}
+
+function musicBrainzGroupMatchesArtistQuery(group, query) {
+  const credits = Array.isArray(group?.["artist-credit"]) ? group["artist-credit"] : [];
+  const names = credits.flatMap((credit) => [credit?.name, credit?.artist?.name]).filter(Boolean);
+  const fullCredit = credits.map((credit) => `${credit?.name || ""}${credit?.joinphrase || ""}`).join("");
+  return [fullCredit, ...names].some((name) => artistQueryScore(name, query) > 0);
+}
+
 function normalizeReleaseTitle(value) {
   return normalizeMatchText(value)
     .replace(/(deluxeedition|deluxeversion|expandededition|expandedversion|remastered|remaster|anniversaryedition|specialedition|limitededition|bonusedition|edition|version|通常盤|初回限定盤|限定盤|デラックス盤|デラックスエディション|リマスター版)$/u, "");
@@ -1223,8 +1391,6 @@ function matchMusicBrainzRelease(appleResult, musicBrainzGroups) {
     // アーティストはクレジット全体の完全一致に加え、複数名義・表記差を許容。
     let artistScore = 0;
     if (artistNames.includes(artist)) artistScore = 4;
-    else if (artistNames.some((name) => name.length >= 3 && artist.length >= 3 &&
-      (name.startsWith(artist) || artist.startsWith(name)))) artistScore = 2;
     if (!artistScore) continue;
 
     const score = titleScore + artistScore;
@@ -1286,35 +1452,43 @@ async function startNewSearch() {
 
   lastQuery = q;
   lastSearchMode = searchModeSelect.value;
-  searchOffset = 0;
-  searchTotalCount = 0;
+  const requestId = ++searchRequestId;
   fetchedGroups = [];
   selectedTypeFilter = "ALL";
   selectedSortOrder = "relevance";
   searchSortSelect.value = "relevance";
-
-  await fetchSearchPage(false);
+  searchResults.innerHTML = "";
+  filterBar.classList.add("hidden");
+  await fetchSearchPage(requestId);
 }
 
-async function fetchSearchPage(isAppend) {
+async function fetchSearchPage(requestId = searchRequestId) {
   if (!lastQuery) return;
-
   statusText.textContent = "検索中...";
-  loadMoreBtn.disabled = true;
-  loadMoreWrapper.classList.add("hidden");
 
   try {
-    const cacheKey = `${lastSearchMode}::${lastQuery.toLowerCase()}`;
+    const normalizedQuery = lastQuery.normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/g, " ");
+    const cacheKey = `${lastSearchMode}::${normalizedQuery}`;
     let results = searchCache.get(cacheKey);
 
     if (!results) {
       const appleData = await requestAppleAlbumSearch(lastQuery, lastSearchMode);
-      const appleResults = (appleData.results || []).filter((item) => item.collectionName && item.artistName);
+      if (requestId !== searchRequestId) return;
+      let appleResults = (appleData.results || []).filter((item) => item.collectionName && item.artistName);
+      if (lastSearchMode === "artist") {
+        appleResults = appleResults
+          .map((item) => ({ item, score: artistQueryScore(item.artistName, lastQuery) }))
+          .filter((entry) => entry.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .map((entry) => entry.item);
+      }
+
       let mbGroups = appleResults.length ? await fetchMusicBrainzMatches(lastQuery, lastSearchMode) : [];
+      if (requestId !== searchRequestId) return;
       const initialMatches = appleResults.reduce((count, item) => count + (matchMusicBrainzRelease(item, mbGroups) ? 1 : 0), 0);
-      // 検索語だけではMusicBrainz側の候補が不足する場合、上位作品を作品名＋アーティスト名で追加照合。
       if (appleResults.length && initialMatches < Math.min(appleResults.length, 8)) {
         const targetedGroups = await fetchMusicBrainzMatchesForAppleResults(appleResults);
+        if (requestId !== searchRequestId) return;
         const seen = new Set(mbGroups.map((rg) => rg.id));
         mbGroups = mbGroups.concat(targetedGroups.filter((rg) => !seen.has(rg.id)));
       }
@@ -1332,16 +1506,17 @@ async function fetchSearchPage(isAppend) {
         };
       });
       searchCache.set(cacheKey, results);
+      if (searchCache.size > 20) searchCache.delete(searchCache.keys().next().value);
     }
 
+    if (requestId !== searchRequestId) return;
     fetchedGroups = results;
-    searchTotalCount = results.length;
-    searchOffset = results.length;
-
     if (fetchedGroups.length === 0) {
       filterBar.classList.add("hidden");
       searchResults.innerHTML = "";
-      statusText.textContent = "見つかりませんでした。検索語を変えるか、「＋ 手動・画像登録」をお試しください。";
+      statusText.textContent = lastSearchMode === "artist"
+        ? `「${lastQuery}」と一致するアーティストが見つかりませんでした。アーティスト名を正式名称で入力するか、表記を変えてお試しください。`
+        : "見つかりませんでした。検索語を変えるか、「＋ 手動・画像登録」をお試しください。";
       return;
     }
 
@@ -1349,16 +1524,18 @@ async function fetchSearchPage(isAppend) {
     renderSearchResults();
     statusText.textContent = `${fetchedGroups.length}件を表示中（最大200件）。ジャケット画像はMusicBrainzで一致した作品のみ表示します。`;
   } catch (err) {
-    // Apple検索に接続できない場合に備え、従来のMusicBrainz検索へフォールバック。
+    if (requestId !== searchRequestId) return;
     try {
       const mbGroups = await fetchMusicBrainzMatches(lastQuery, lastSearchMode);
-      fetchedGroups = mbGroups.map((rg) => ({ ...rg, musicBrainzId: rg.id }));
-      searchTotalCount = fetchedGroups.length;
-      searchOffset = fetchedGroups.length;
+      if (requestId !== searchRequestId) return;
+      const filteredGroups = lastSearchMode === "artist"
+        ? mbGroups.filter((group) => musicBrainzGroupMatchesArtistQuery(group, lastQuery))
+        : mbGroups;
+      fetchedGroups = filteredGroups.map((rg) => ({ ...rg, musicBrainzId: rg.id }));
       if (!fetchedGroups.length) {
         filterBar.classList.add("hidden");
         searchResults.innerHTML = "";
-        statusText.textContent = "検索サービスに接続できませんでした。時間をおいて再試行してください。";
+        statusText.textContent = "検索サービスに接続できないか、一致する作品がありませんでした。時間をおいて再試行してください。";
         return;
       }
       renderFilterButtons();
@@ -1367,8 +1544,6 @@ async function fetchSearchPage(isAppend) {
     } catch {
       statusText.textContent = "検索中にエラーが発生しました。少し時間をおいて再試行してください。";
     }
-  } finally {
-    loadMoreBtn.disabled = false;
   }
 }
 
@@ -1445,7 +1620,7 @@ async function openCoverPicker(rg, title, artist, previewImage) {
     }
     coverPickerStatus.textContent = `${images.length}件の候補が見つかりました。画像を選択すると、棚に登録済みの作品のジャケットも更新します。`;
     images.forEach((im, index) => {
-      const imageUrl = im.thumbnails?.large || im.thumbnails?.small || im.image;
+      const imageUrl = sanitizeHttpUrl(im.thumbnails?.large || im.thumbnails?.small || im.image);
       if (!imageUrl) return;
       const button = document.createElement("button");
       button.type = "button";
@@ -1458,7 +1633,12 @@ async function openCoverPicker(rg, title, artist, previewImage) {
       button.addEventListener("click", async () => {
         const matching = await dbGetItemsByShelf(activeShelfId);
         const item = matching.find((it) => (it.releaseGroupId && it.releaseGroupId === id) || (it.title === title && it.artist === artist));
-        if (item) { item.coverUrl = imageUrl; item.imageBlob = null; await dbPut(STORE_ITEMS, item); await loadAndRenderShelf(); }
+        if (item) {
+          item.coverUrl = sanitizeHttpUrl(imageUrl);
+          item.imageBlob = null;
+          await dbPut(STORE_ITEMS, item);
+          await loadAndRenderShelf();
+        }
         // 検索結果の一時選択も保持し、以後の追加に反映
         rg.selectedCoverUrl = imageUrl;
         renderSearchResults();
@@ -1487,8 +1667,12 @@ function renderSearchResults() {
 
   sorted.forEach((rg) => {
     const title = rg.title;
-    const artist = (rg["artist-credit"] && rg["artist-credit"].map((ac) => ac.name + (ac.joinphrase || "")).join("")) || "Unknown Artist";
-    const coverUrl = rg.selectedCoverUrl || (rg.musicBrainzId ? `https://coverartarchive.org/release-group/${rg.musicBrainzId}/front-250` : null);
+    const artist = (Array.isArray(rg["artist-credit"]) && rg["artist-credit"].length
+      ? rg["artist-credit"].map((credit) => typeof credit === "string"
+        ? credit
+        : `${credit?.name || credit?.artist?.name || ""}${credit?.joinphrase || ""}`).join("").trim()
+      : "") || "Unknown Artist";
+    const coverUrl = rg.selectedCoverUrl || (rg.musicBrainzId ? `https://coverartarchive.org/release-group/${encodeURIComponent(rg.musicBrainzId)}/front-250` : null);
     const typeLabel = getReleaseTypeLabel(rg);
     const typeCat = getReleaseTypeCategory(rg).toLowerCase();
     const releaseYear = rg["first-release-date"] ? rg["first-release-date"].slice(0, 4) : "";
@@ -1541,23 +1725,26 @@ function renderSearchResults() {
         ...it,
         order: idx + 1
       }));
-      if (updatedExisting.length > 0) {
-        await dbPutMany(STORE_ITEMS, updatedExisting);
-      }
-
-      await dbPut(STORE_ITEMS, {
-        id: "item-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+      const newItem = {
+        id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         shelfId: activeShelfId,
         releaseGroupId: rg.musicBrainzId || null,
         title,
         artist,
-        coverUrl,
+        coverUrl: sanitizeHttpUrl(coverUrl),
         customUrl: null,
         aspectRatio: "auto",
         imageBlob: null,
         order: 0,
         createdAt: Date.now()
-      });
+      };
+      try {
+        await dbPutMany(STORE_ITEMS, [...updatedExisting, newItem]);
+      } catch (err) {
+        console.error("Search result add failed:", err);
+        alert("ジャケットを保存できませんでした。ブラウザの保存容量を確認してください。");
+        return;
+      }
 
       await loadAndRenderShelf();
       renderSearchResults();
@@ -1568,6 +1755,8 @@ function renderSearchResults() {
     coverChoiceBtn.type = "button";
     coverChoiceBtn.className = "btn-ghost result-cover-choice";
     coverChoiceBtn.textContent = "画像候補";
+    coverChoiceBtn.disabled = !(rg.musicBrainzId || rg.id && !String(rg.id).startsWith("apple-"));
+    coverChoiceBtn.title = coverChoiceBtn.disabled ? "MusicBrainzと照合できた作品のみ画像候補を取得できます" : "ジャケット画像の候補を選択";
     coverChoiceBtn.addEventListener("click", () => openCoverPicker(rg, title, artist, coverUrl));
 
     card.appendChild(thumbElement);
@@ -1586,12 +1775,13 @@ searchSortSelect.addEventListener("change", () => {
   selectedSortOrder = searchSortSelect.value;
   renderSearchResults();
 });
-loadMoreBtn.addEventListener("click", () => fetchSearchPage(true));
 
 // =========================================
 // 手動・新規登録モーダル制御
 // =========================================
 function openCustomModal() {
+  if (customPreviewUrl) URL.revokeObjectURL(customPreviewUrl);
+  customPreviewUrl = null;
   customForm.reset();
   customAspectSelect.value = "auto";
   customPreview.textContent = "画像未選択（テキストジャケットになります）";
@@ -1600,6 +1790,8 @@ function openCustomModal() {
 
 function closeCustomModal() {
   customModal.classList.add("hidden");
+  if (customPreviewUrl) URL.revokeObjectURL(customPreviewUrl);
+  customPreviewUrl = null;
 }
 
 openCustomModalBtn.addEventListener("click", openCustomModal);
@@ -1608,12 +1800,22 @@ cancelCustomBtn.addEventListener("click", closeCustomModal);
 
 customImageInput.addEventListener("change", () => {
   const file = customImageInput.files[0];
+  if (customPreviewUrl) URL.revokeObjectURL(customPreviewUrl);
+  customPreviewUrl = null;
   if (!file) {
     customPreview.textContent = "画像未選択（テキストジャケットになります）";
     return;
   }
-  const url = URL.createObjectURL(file);
-  customPreview.innerHTML = `<img src="${url}" alt="プレビュー" />`;
+  if (file.type && !file.type.startsWith("image/")) {
+    customPreview.textContent = "画像ファイルを選択してください。";
+    customImageInput.value = "";
+    return;
+  }
+  customPreviewUrl = URL.createObjectURL(file);
+  const previewImage = document.createElement("img");
+  previewImage.src = customPreviewUrl;
+  previewImage.alt = "プレビュー";
+  customPreview.replaceChildren(previewImage);
 });
 
 customForm.addEventListener("submit", async (e) => {
@@ -1643,12 +1845,8 @@ customForm.addEventListener("submit", async (e) => {
     ...it,
     order: idx + 1
   }));
-  if (updatedExisting.length > 0) {
-    await dbPutMany(STORE_ITEMS, updatedExisting);
-  }
-
-  await dbPut(STORE_ITEMS, {
-    id: "item-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+  const newItem = {
+    id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     shelfId: activeShelfId,
     releaseGroupId: null,
     title,
@@ -1660,7 +1858,14 @@ customForm.addEventListener("submit", async (e) => {
     imageBlob: file,
     order: 0,
     createdAt: Date.now()
-  });
+  };
+  try {
+    await dbPutMany(STORE_ITEMS, [...updatedExisting, newItem]);
+  } catch (err) {
+    console.error("Manual item add failed:", err);
+    alert("ジャケットを保存できませんでした。画像サイズを小さくするか、保存容量を確認してください。");
+    return;
+  }
 
   closeCustomModal();
   await loadAndRenderShelf();
@@ -1671,6 +1876,8 @@ customForm.addEventListener("submit", async (e) => {
 // 既存アイテム編集・画像追加・カスタムURL・棚移動モーダル制御
 // =========================================
 function openEditModal(item) {
+  if (editPreviewUrl) URL.revokeObjectURL(editPreviewUrl);
+  editPreviewUrl = null;
   editForm.reset();
   clearLocalImageFlag = false;
   editItemIdInput.value = item.id;
@@ -1694,11 +1901,18 @@ function openEditModal(item) {
   }
 
   if (item.imageBlob instanceof Blob) {
-    const url = URL.createObjectURL(item.imageBlob);
-    editPreview.innerHTML = `<img src="${url}" alt="現在の画像" />`;
+    editPreviewUrl = URL.createObjectURL(item.imageBlob);
+    const previewImage = document.createElement("img");
+    previewImage.src = editPreviewUrl;
+    previewImage.alt = "現在の画像";
+    editPreview.replaceChildren(previewImage);
     clearEditImageBtn.classList.remove("hidden");
-  } else if (item.coverUrl) {
-    editPreview.innerHTML = `<img src="${item.coverUrl}" alt="現在の画像" onerror="this.replaceWith('現在画像なし（NO IMAGE）')" />`;
+  } else if (sanitizeHttpUrl(item.coverUrl)) {
+    const previewImage = document.createElement("img");
+    previewImage.src = sanitizeHttpUrl(item.coverUrl);
+    previewImage.alt = "現在の画像";
+    previewImage.onerror = () => { editPreview.textContent = "現在画像なし（NO IMAGE）"; };
+    editPreview.replaceChildren(previewImage);
     clearEditImageBtn.classList.add("hidden");
   } else {
     editPreview.textContent = "現在画像なし（画像ファイルを選択するとジャケットを設定できます）";
@@ -1710,6 +1924,8 @@ function openEditModal(item) {
 
 function closeEditModal() {
   editModal.classList.add("hidden");
+  if (editPreviewUrl) URL.revokeObjectURL(editPreviewUrl);
+  editPreviewUrl = null;
 }
 
 closeEditBackdrop.addEventListener("click", closeEditModal);
@@ -1718,16 +1934,25 @@ cancelEditBtn.addEventListener("click", closeEditModal);
 editImageInput.addEventListener("change", () => {
   const file = editImageInput.files[0];
   if (!file) return;
+  if (file.type && !file.type.startsWith("image/")) {
+    editImageInput.value = "";
+    alert("画像ファイルを選択してください。");
+    return;
+  }
   clearLocalImageFlag = false;
-  const url = URL.createObjectURL(file);
-  editPreview.innerHTML = `<img src="${url}" alt="新しい画像プレビュー" />`;
+  if (editPreviewUrl) URL.revokeObjectURL(editPreviewUrl);
+  editPreviewUrl = URL.createObjectURL(file);
+  const previewImage = document.createElement("img");
+  previewImage.src = editPreviewUrl;
+  previewImage.alt = "新しい画像プレビュー";
+  editPreview.replaceChildren(previewImage);
   clearEditImageBtn.classList.remove("hidden");
 });
 
 clearEditImageBtn.addEventListener("click", () => {
   editImageInput.value = "";
   clearLocalImageFlag = true;
-  editPreview.textContent = "ローカル画像を削除しました（保存すると元の状態に戻ります）";
+  editPreview.textContent = "ローカル画像を削除予定です（保存すると削除されます）";
   clearEditImageBtn.classList.add("hidden");
 });
 
@@ -1782,7 +2007,13 @@ editForm.addEventListener("submit", async (e) => {
     targetItem.detectedAspect = "1/1";
   }
 
-  await dbPut(STORE_ITEMS, targetItem);
+  try {
+    await dbPut(STORE_ITEMS, targetItem);
+  } catch (err) {
+    console.error("Item update failed:", err);
+    alert("変更を保存できませんでした。データは更新されていません。");
+    return;
+  }
   closeEditModal();
   await loadAndRenderShelf();
   renderSearchResults();
@@ -1827,7 +2058,7 @@ addServiceForm.addEventListener("submit", (e) => {
   }
 
   const newService = {
-    id: "custom-srv-" + Date.now(),
+    id: makeBackupId("custom-srv"),
     name,
     template
   };
@@ -1854,8 +2085,130 @@ function blobToDataUrl(blob) {
 }
 
 async function dataUrlToBlob(dataUrl) {
-  const res = await fetch(dataUrl);
-  return await res.blob();
+  if (!isSafeImageDataUrl(dataUrl)) {
+    throw new Error("バックアップ内に無効な画像データがあります。");
+  }
+  const response = await fetch(dataUrl.replace(/\s/g, ""));
+  if (!response.ok) throw new Error("画像データを読み込めません。");
+  const blob = await response.blob();
+  if (!blob.type.startsWith("image/") || blob.size === 0) {
+    throw new Error("画像データの形式が正しくありません。");
+  }
+  // MIMEとBase64の形だけでなく、実際にブラウザが画像として展開できるか検証する。
+  let verified = false;
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(blob);
+      bitmap.close?.();
+      verified = true;
+    } catch {
+      // HEIC/SVG等、一部形式ではImage要素の方が互換性が高い場合がある。
+    }
+  }
+  if (!verified) {
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("画像データを展開できません。"));
+        image.src = objectUrl;
+      });
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+  return blob;
+}
+
+function makeBackupId(prefix, index = 0) {
+  const random = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${random}`;
+}
+
+function normalizeBackupShelf(rawShelf, index, usedIds) {
+  if (!rawShelf || typeof rawShelf !== "object" || Array.isArray(rawShelf)) {
+    throw new Error(`棚データ（${index + 1}件目）の形式が正しくありません。`);
+  }
+  const oldId = typeof rawShelf.id === "string" ? rawShelf.id : "";
+  let id = oldId.trim() || makeBackupId("shelf", index);
+  if (usedIds.has(id)) throw new Error("バックアップ内に重複した棚IDがあります。");
+  usedIds.add(id);
+
+  const wallpaperDataUrl = typeof rawShelf.wallpaperDataUrl === "string" && rawShelf.wallpaperDataUrl
+    ? rawShelf.wallpaperDataUrl.replace(/\s/g, "")
+    : null;
+  if (wallpaperDataUrl) {
+    // 形式だけでなくData URLとしてデコード可能かも事前に確認する。
+    // ここで失敗してもDBには一切触れていない。
+    // 呼び出し元で非同期検証するため、文字列はここでは保持する。
+    if (!isSafeImageDataUrl(wallpaperDataUrl)) {
+      throw new Error(`棚「${String(rawShelf.name || index + 1)}」の壁紙データが壊れています。`);
+    }
+  }
+
+  return {
+    oldId,
+    record: {
+      id,
+      name: String(rawShelf.name || `棚 ${index + 1}`).trim().slice(0, 100) || `棚 ${index + 1}`,
+      createdAt: Number.isFinite(Number(rawShelf.createdAt)) ? Number(rawShelf.createdAt) : Date.now() + index,
+      wallpaperDataUrl,
+      wallpaperMode: rawShelf.wallpaperMode === "repeat" ? "repeat" : "fit"
+    }
+  };
+}
+
+async function normalizeBackupItems(rawItems, shelfIdMap, fallbackShelfId) {
+  const usedIds = new Set();
+  const normalized = [];
+  for (let index = 0; index < rawItems.length; index++) {
+    const rawItem = rawItems[index];
+    if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+      throw new Error(`ジャケットデータ（${index + 1}件目）の形式が正しくありません。`);
+    }
+    const oldId = typeof rawItem.id === "string" ? rawItem.id.trim() : "";
+    let id = oldId || makeBackupId("item", index);
+    if (usedIds.has(id)) throw new Error("バックアップ内に重複したジャケットIDがあります。");
+    usedIds.add(id);
+
+    let imageBlob = null;
+    if (rawItem.imageDataUrl) imageBlob = await dataUrlToBlob(rawItem.imageDataUrl);
+    const shelfId = shelfIdMap.get(rawItem.shelfId) || fallbackShelfId;
+    if (!shelfId) throw new Error("ジャケットの保存先となる棚がありません。");
+
+    normalized.push({
+      id,
+      shelfId,
+      releaseGroupId: typeof rawItem.releaseGroupId === "string" ? rawItem.releaseGroupId : null,
+      title: String(rawItem.title || "Untitled").trim().slice(0, 500) || "Untitled",
+      artist: String(rawItem.artist || "Unknown Artist").trim().slice(0, 500) || "Unknown Artist",
+      coverUrl: sanitizeHttpUrl(rawItem.coverUrl),
+      customUrl: sanitizeHttpUrl(rawItem.customUrl),
+      aspectRatio: sanitizeAspectRatio(rawItem.aspectRatio),
+      detectedAspect: sanitizeAspectRatio(rawItem.detectedAspect),
+      imageBlob,
+      order: Number.isFinite(Number(rawItem.order)) ? Number(rawItem.order) : index,
+      createdAt: Number.isFinite(Number(rawItem.createdAt)) ? Number(rawItem.createdAt) : Date.now() + index
+    });
+  }
+  return normalized;
+}
+
+function normalizeImportedServices(rawServices) {
+  if (!Array.isArray(rawServices)) return [];
+  return rawServices.filter((service) => {
+    if (!service || typeof service !== "object") return false;
+    const name = String(service.name || "").trim();
+    const template = String(service.template || "").trim();
+    return Boolean(name && sanitizeHttpUrl(template.replaceAll("{query}", "test")));
+  }).map((service, index) => ({
+    id: String(service.id || makeBackupId("custom-srv", index)),
+    name: String(service.name).trim().slice(0, 60),
+    template: String(service.template).trim()
+  }));
 }
 
 function formatBytes(bytes) {
@@ -1950,6 +2303,9 @@ exportJsonBtn.addEventListener("click", async () => {
 
     const jsonStr = JSON.stringify(payload, null, 2);
     const blob = new Blob([jsonStr], { type: "application/json" });
+    if (blob.size > 150 * 1024 * 1024) {
+      throw new Error("バックアップが150MBを超えています。画像サイズを小さくしてから再度お試しください。");
+    }
 
     if (customImgCount > 0 && blob.size >= 3 * 1024 * 1024) {
       const ok = confirm(
@@ -1971,7 +2327,8 @@ exportJsonBtn.addEventListener("click", async () => {
 
     importStatus.textContent = `書き出しが完了しました（ファイルサイズ: ${formatBytes(blob.size)}）。`;
   } catch (err) {
-    importStatus.textContent = "書き出し中にエラーが発生しました。";
+    console.error("Backup export failed:", err);
+    importStatus.textContent = err?.message || "書き出し中にエラーが発生しました。";
   } finally {
     exportJsonBtn.disabled = false;
     exportJsonBtn.textContent = prevLabel;
@@ -1979,186 +2336,164 @@ exportJsonBtn.addEventListener("click", async () => {
 });
 
 importJsonInput.addEventListener("change", async () => {
-  const file = importJsonInput.files[0];
+  const file = importJsonInput.files?.[0];
   if (!file) return;
-
   importStatus.textContent = "ファイルを読み込み中...";
+  let databaseCommitted = false;
 
   try {
-    const rawText = await file.text();
-    const data = JSON.parse(rawText);
-
-    if (!data || !Array.isArray(data.shelves) || !Array.isArray(data.items)) {
-      importStatus.textContent = "有効なバックアップJSON形式ではありません。";
-      return;
+    if (file.size > 150 * 1024 * 1024) {
+      throw new Error("バックアップファイルが大きすぎます（150MB以下のJSONを選択してください）。");
+    }
+    const data = JSON.parse(await file.text());
+    if (!data || (data.app && data.app !== "MyRecordShelf") || !Array.isArray(data.shelves) || !Array.isArray(data.items)) {
+      throw new Error("有効なバックアップJSON形式ではありません。");
+    }
+    if (data.shelves.length > 5000 || data.items.length > 50000) {
+      throw new Error("バックアップ内のデータ件数が上限を超えています。");
     }
 
+    // 既存DBを変更する前に、棚・壁紙・画像・作品データをすべて検証・変換する。
+    const usedShelfIds = new Set();
+    const shelfIdMap = new Map();
+    const normalizedShelves = data.shelves.map((rawShelf, index) => {
+      const normalized = normalizeBackupShelf(rawShelf, index, usedShelfIds);
+      if (normalized.oldId) shelfIdMap.set(normalized.oldId, normalized.record.id);
+      return normalized.record;
+    });
+    if (normalizedShelves.length === 0) {
+      normalizedShelves.push({
+        id: makeBackupId("shelf"),
+        name: "マイコレクション",
+        createdAt: Date.now(),
+        wallpaperDataUrl: null,
+        wallpaperMode: "fit"
+      });
+    }
+
+    // 壁紙Data URLも画像Blobとして事前にデコードし、壊れたバックアップを早期検出する。
+    for (const shelf of normalizedShelves) {
+      if (shelf.wallpaperDataUrl) await dataUrlToBlob(shelf.wallpaperDataUrl);
+    }
+    const normalizedItems = await normalizeBackupItems(data.items, shelfIdMap, normalizedShelves[0].id);
     const mode = importModeSelect.value;
+    let importedNewItemCount = normalizedItems.length;
 
     if (mode === "replace") {
       const confirmed = confirm(
-        "現在のすべての棚とジャケットデータが削除され、JSONファイルの内容で上書きされます。よろしいですか？"
+        `現在の棚・ジャケットデータを、バックアップの内容（棚 ${normalizedShelves.length}件／ジャケット ${normalizedItems.length}件）で置き換えます。\n\n実行前にバックアップ内容の検証は完了しています。よろしいですか？`
       );
       if (!confirmed) {
-        importJsonInput.value = "";
-        importStatus.textContent = "読み込みをキャンセルしました。";
+        importStatus.textContent = "読み込みをキャンセルしました。現在のデータは変更していません。";
         return;
       }
 
-      await dbClearStore(STORE_SHELVES);
-      await dbClearStore(STORE_ITEMS);
-
-      const shelfIdMap = new Map();
-      const restoredShelves = data.shelves.map((s, idx) => {
-        const newId = s.id || `shelf-${Date.now()}-${idx}`;
-        shelfIdMap.set(s.id, newId);
-        return {
-          id: newId,
-          name: s.name || `棚 ${idx + 1}`,
-          createdAt: s.createdAt || Date.now() + idx,
-          wallpaperDataUrl: typeof s.wallpaperDataUrl === "string" ? s.wallpaperDataUrl : null,
-          wallpaperMode: s.wallpaperMode === "repeat" ? "repeat" : "cover"
-        };
-      });
-
-      if (restoredShelves.length === 0) {
-        const fallbackShelf = {
-          id: "shelf-" + Date.now(),
-          name: "マイコレクション",
-          createdAt: Date.now()
-        };
-        restoredShelves.push(fallbackShelf);
-      }
-
-      await dbPutMany(STORE_SHELVES, restoredShelves);
-
-      const restoredItems = [];
-      for (let i = 0; i < data.items.length; i++) {
-        const rawItem = data.items[i];
-        let imageBlob = null;
-        if (rawItem.imageDataUrl) {
-          imageBlob = await dataUrlToBlob(rawItem.imageDataUrl);
-        }
-        const mappedShelfId = shelfIdMap.get(rawItem.shelfId) || restoredShelves[0].id;
-        restoredItems.push({
-          id: rawItem.id || `item-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-          shelfId: mappedShelfId,
-          releaseGroupId: rawItem.releaseGroupId || null,
-          title: rawItem.title || "Untitled",
-          artist: rawItem.artist || "Unknown Artist",
-          coverUrl: rawItem.coverUrl || null,
-          customUrl: sanitizeHttpUrl(rawItem.customUrl),
-          aspectRatio: sanitizeAspectRatio(rawItem.aspectRatio),
-          detectedAspect: rawItem.detectedAspect || null,
-          imageBlob,
-          order: typeof rawItem.order === "number" ? rawItem.order : i,
-          createdAt: rawItem.createdAt || Date.now()
-        });
-      }
-
-      if (restoredItems.length > 0) {
-        await dbPutMany(STORE_ITEMS, restoredItems);
-      }
-
-      if (data.preferences) {
-        if (Array.isArray(data.preferences.customServices)) {
-          customServices = data.preferences.customServices;
-          saveCustomServices();
-          renderServiceSelect();
-        }
-        if (data.preferences.theme) {
-          safeStorageSet(STORAGE_KEY_THEME, data.preferences.theme);
-          applyTheme(data.preferences.theme);
-        }
-        if (data.preferences.service) {
-          safeStorageSet(STORAGE_KEY_SERVICE, data.preferences.service);
-          serviceSelect.value = data.preferences.service;
-          spServiceSelect.value = data.preferences.service;
-        }
-      }
-
-      shelves = restoredShelves;
+      // 2つのObject Storeを単一トランザクションで置換。失敗時は両方とも元に戻る。
+      await dbReplaceAll(normalizedShelves, normalizedItems);
+      databaseCommitted = true;
+      shelves = normalizedShelves;
       activeShelfId = shelves[0].id;
       safeStorageSet(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
     } else {
       const existingShelves = await dbGetAll(STORE_SHELVES);
       const existingItems = await dbGetAll(STORE_ITEMS);
-      const shelfIdMap = new Map();
+      const shelvesToWrite = [];
+      const shelfNameKey = (name) => String(name || "").normalize("NFKC").trim().toLocaleLowerCase();
+      const shelfMap = new Map();
 
-      for (const importedShelf of data.shelves) {
-        const matched = existingShelves.find(
-          (es) => es.name.trim().toLowerCase() === String(importedShelf.name || "").trim().toLowerCase()
-        );
+      for (let index = 0; index < normalizedShelves.length; index++) {
+        const importedShelf = normalizedShelves[index];
+        const matched = existingShelves.find((existing) => shelfNameKey(existing.name) === shelfNameKey(importedShelf.name));
         if (matched) {
-          shelfIdMap.set(importedShelf.id, matched.id);
+          shelfMap.set(importedShelf.id, matched.id);
+          // 同名棚の壁紙は既存設定を優先し、未設定の場合だけバックアップから補完する。
+          if (!matched.wallpaperDataUrl && importedShelf.wallpaperDataUrl) {
+            matched.wallpaperDataUrl = importedShelf.wallpaperDataUrl;
+            matched.wallpaperMode = importedShelf.wallpaperMode || "fit";
+            shelvesToWrite.push(matched);
+          }
         } else {
-          const createdId = `shelf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          const newShelfObj = {
-            id: createdId,
-            name: importedShelf.name || "取り込んだ棚",
-            createdAt: Date.now()
-          };
-          existingShelves.push(newShelfObj);
-          await dbPut(STORE_SHELVES, newShelfObj);
-          shelfIdMap.set(importedShelf.id, createdId);
+          const created = { ...importedShelf, id: makeBackupId("shelf", index) };
+          existingShelves.push(created);
+          shelvesToWrite.push(created);
+          shelfMap.set(importedShelf.id, created.id);
         }
       }
 
-      const fallbackShelfId = existingShelves[0].id;
-      const itemsToAdd = [];
-
-      for (let i = 0; i < data.items.length; i++) {
-        const rawItem = data.items[i];
-        const targetShelfId = shelfIdMap.get(rawItem.shelfId) || fallbackShelfId;
-
-        const isDup = existingItems.some((ei) => {
-          if (ei.shelfId !== targetShelfId) return false;
-          if (rawItem.releaseGroupId && ei.releaseGroupId === rawItem.releaseGroupId) return true;
-          return (
-            String(ei.title || "").trim().toLowerCase() === String(rawItem.title || "").trim().toLowerCase() &&
-            String(ei.artist || "").trim().toLowerCase() === String(rawItem.artist || "").trim().toLowerCase()
-          );
-        });
-        if (isDup) continue;
-
-        let imageBlob = null;
-        if (rawItem.imageDataUrl) {
-          imageBlob = await dataUrlToBlob(rawItem.imageDataUrl);
-        }
-
-        const shelfCount = existingItems.filter((ei) => ei.shelfId === targetShelfId).length + itemsToAdd.filter((ai) => ai.shelfId === targetShelfId).length;
-        const newItemObj = {
-          id: `item-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-          shelfId: targetShelfId,
-          releaseGroupId: rawItem.releaseGroupId || null,
-          title: rawItem.title || "Untitled",
-          artist: rawItem.artist || "Unknown Artist",
-          coverUrl: rawItem.coverUrl || null,
-          customUrl: sanitizeHttpUrl(rawItem.customUrl),
-          aspectRatio: sanitizeAspectRatio(rawItem.aspectRatio),
-          detectedAspect: rawItem.detectedAspect || null,
-          imageBlob,
-          order: shelfCount,
-          createdAt: rawItem.createdAt || Date.now()
+      const fallbackShelfId = existingShelves[0]?.id || makeBackupId("shelf");
+      if (existingShelves.length === 0) {
+        const fallbackShelf = {
+          id: fallbackShelfId,
+          name: "マイコレクション",
+          createdAt: Date.now(),
+          wallpaperDataUrl: null,
+          wallpaperMode: "fit"
         };
-        itemsToAdd.push(newItemObj);
+        existingShelves.push(fallbackShelf);
+        shelvesToWrite.push(fallbackShelf);
       }
 
-      if (itemsToAdd.length > 0) {
-        await dbPutMany(STORE_ITEMS, itemsToAdd);
+      const combinedItems = [...existingItems];
+      const itemsToAdd = [];
+      for (const importedItem of normalizedItems) {
+        const targetShelfId = shelfMap.get(importedItem.shelfId) || fallbackShelfId;
+        const isDuplicate = combinedItems.some((existing) => {
+          if (existing.shelfId !== targetShelfId) return false;
+          if (importedItem.releaseGroupId && existing.releaseGroupId === importedItem.releaseGroupId) return true;
+          return normalizeMatchText(existing.title) === normalizeMatchText(importedItem.title) &&
+            normalizeMatchText(existing.artist) === normalizeMatchText(importedItem.artist);
+        });
+        if (isDuplicate) continue;
+
+        const newItem = {
+          ...importedItem,
+          id: makeBackupId("item", itemsToAdd.length),
+          shelfId: targetShelfId,
+          order: combinedItems.filter((item) => item.shelfId === targetShelfId).length
+        };
+        itemsToAdd.push(newItem);
+        combinedItems.push(newItem);
       }
 
+      // 棚追加・壁紙補完・作品追加を一括コミットする。
+      await dbWriteBatch(shelvesToWrite, itemsToAdd);
+      databaseCommitted = true;
+      importedNewItemCount = itemsToAdd.length;
       shelves = existingShelves.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     }
 
+    if (data.preferences && typeof data.preferences === "object") {
+      if (Array.isArray(data.preferences.customServices)) {
+        customServices = normalizeImportedServices(data.preferences.customServices);
+        saveCustomServices();
+        renderServiceSelect();
+      }
+      if (["system", "light", "dark"].includes(data.preferences.theme)) {
+        safeStorageSet(STORAGE_KEY_THEME, data.preferences.theme);
+        applyTheme(data.preferences.theme);
+      }
+      if (typeof data.preferences.service === "string") {
+        safeStorageSet(STORAGE_KEY_SERVICE, data.preferences.service);
+        renderServiceSelect();
+      }
+    }
+
+    if (!shelves.some((shelf) => shelf.id === activeShelfId)) activeShelfId = shelves[0]?.id || null;
+    if (activeShelfId) safeStorageSet(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
     renderTabs();
     await loadAndRenderShelf();
     renderSearchResults();
     await refreshBackupStats();
-    importJsonInput.value = "";
-    importStatus.textContent = "データの読み込みが完了しました。";
+    importStatus.textContent = mode === "replace"
+      ? `復元が完了しました（棚 ${shelves.length}件／ジャケット ${normalizedItems.length}件）。`
+      : `追加・統合が完了しました（棚 ${shelves.length}件／新規ジャケット ${importedNewItemCount}件）。既存の同名棚の壁紙は、未設定の場合のみ補完しました。`;
   } catch (err) {
-    importStatus.textContent = "読み込みに失敗しました。JSONファイルの内容を確認してください。";
+    console.error("Backup import failed:", err);
+    importStatus.textContent = databaseCommitted
+      ? `データの保存後に画面更新で問題が発生しました。ページを再読み込みしてください。${err?.message ? ` (${err.message})` : ""}`
+      : `読み込みに失敗しました。現在のデータは変更されていません。${err?.message ? ` (${err.message})` : " JSONファイルの内容を確認してください。"}`;
+  } finally {
+    importJsonInput.value = "";
   }
 });
 
@@ -2170,14 +2505,12 @@ resetDbBtn.addEventListener("click", async () => {
   if (!confirmed) return;
 
   try {
-    await dbClearStore(STORE_SHELVES);
-    await dbClearStore(STORE_ITEMS);
+    await dbReplaceAll([], []);
     safeStorageRemove(STORAGE_KEY_ACTIVE_SHELF);
     searchCache.clear();
     fetchedGroups = [];
     searchResults.innerHTML = "";
     filterBar.classList.add("hidden");
-    loadMoreWrapper.classList.add("hidden");
 
     await seedInitialDataIfEmpty();
     renderTabs();
@@ -2189,4 +2522,7 @@ resetDbBtn.addEventListener("click", async () => {
   }
 });
 
-init();
+init().catch((err) => {
+  console.error("Application initialization failed:", err);
+  statusText.textContent = "アプリの初期化に失敗しました。ページを再読み込みしてください。ローカルデータは削除していません。";
+});

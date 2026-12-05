@@ -1145,7 +1145,7 @@ button:disabled {
 }
 
 
-/* v5.6: shelf wallpaper and cover candidates */
+/* v5.7: shelf wallpaper and cover candidates */
 .shelf-body.has-wallpaper { padding: 18px 12px 24px; border-radius: 8px; background-color: rgba(20,18,16,.18); background-attachment: local; }
 .shelf-body.has-wallpaper .shelf-tier { background: rgba(20,18,16,.12); border-radius: 4px; }
 .wallpaper-mode-select { max-width: 105px; }

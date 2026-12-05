@@ -1,4 +1,5 @@
-// IndexedDB ラッパー（棚一覧・ジャケットアイテム・並び順・比率・Blob画像のローカル保存）
+// IndexedDB persistence layer. DB name, version, store names and key paths are
+// intentionally unchanged so existing v5.3-v5.6 data remains compatible.
 const DB_NAME = "MyRecordShelfDB";
 const DB_VERSION = 3;
 const STORE_SHELVES = "shelves";
@@ -10,11 +11,11 @@ function openDatabase() {
       reject(new Error("IndexedDB is not supported in this browser."));
       return;
     }
+
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onblocked = () => {
-      console.warn("IndexedDB open blocked by another tab.");
+      console.warn("IndexedDB open is blocked by another tab.");
     };
-
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
       if (!db.objectStoreNames.contains(STORE_SHELVES)) {
@@ -26,101 +27,148 @@ function openDatabase() {
       } else {
         itemStore = event.target.transaction.objectStore(STORE_ITEMS);
       }
-
-      // 既存DBにも shelfId インデックスが存在することを保証する。
       if (!itemStore.indexNames.contains("shelfId")) {
         itemStore.createIndex("shelfId", "shelfId", { unique: false });
       }
     };
-
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    request.onerror = () => reject(request.error || new Error("Unable to open local database."));
   });
 }
 
+function runTransaction(storeNames, mode, operation) {
+  return openDatabase().then((db) => new Promise((resolve, reject) => {
+    let tx;
+    const state = { value: undefined };
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      db.close();
+      if (error) reject(error);
+      else resolve(state.value);
+    };
+
+    try {
+      tx = db.transaction(storeNames, mode);
+      operation(tx, state);
+    } catch (error) {
+      try { tx?.abort(); } catch { /* transaction may already be inactive */ }
+      db.close();
+      reject(error);
+      return;
+    }
+
+    tx.oncomplete = () => finish(null);
+    tx.onerror = () => finish(tx.error || new Error("IndexedDB transaction failed."));
+    tx.onabort = () => finish(tx.error || new Error("IndexedDB transaction was aborted."));
+  }));
+}
+
 async function dbGetAll(storeName) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readonly");
-    const store = tx.objectStore(storeName);
-    const req = store.getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
+  return runTransaction(storeName, "readonly", (tx, state) => {
+    const request = tx.objectStore(storeName).getAll();
+    request.onsuccess = () => { state.value = request.result || []; };
   });
 }
 
 async function dbGet(storeName, key) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readonly");
-    const store = tx.objectStore(storeName);
-    const req = store.get(key);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
+  return runTransaction(storeName, "readonly", (tx, state) => {
+    const request = tx.objectStore(storeName).get(key);
+    request.onsuccess = () => { state.value = request.result || null; };
   });
 }
 
 async function dbPut(storeName, value) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readwrite");
-    const store = tx.objectStore(storeName);
-    const req = store.put(value);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+  return runTransaction(storeName, "readwrite", (tx, state) => {
+    const request = tx.objectStore(storeName).put(value);
+    request.onsuccess = () => { state.value = request.result; };
   });
 }
 
 async function dbPutMany(storeName, values) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readwrite");
+  if (!Array.isArray(values)) throw new TypeError("dbPutMany expects an array.");
+  return runTransaction(storeName, "readwrite", (tx) => {
     const store = tx.objectStore(storeName);
-    values.forEach((v) => store.put(v));
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    values.forEach((value) => store.put(value));
+    return undefined;
+  });
+}
+
+async function dbWriteBatch(shelfRecords = [], itemRecords = []) {
+  return runTransaction([STORE_SHELVES, STORE_ITEMS], "readwrite", (tx) => {
+    const shelfStore = tx.objectStore(STORE_SHELVES);
+    const itemStore = tx.objectStore(STORE_ITEMS);
+    shelfRecords.forEach((record) => shelfStore.put(record));
+    itemRecords.forEach((record) => itemStore.put(record));
+    return undefined;
+  });
+}
+
+// Replaces both stores in one atomic transaction. If any write fails, IndexedDB
+// rolls the transaction back and the user's previous collection stays intact.
+async function dbReplaceAll(shelfRecords, itemRecords) {
+  if (!Array.isArray(shelfRecords) || !Array.isArray(itemRecords)) {
+    throw new TypeError("dbReplaceAll expects arrays.");
+  }
+  return runTransaction([STORE_SHELVES, STORE_ITEMS], "readwrite", (tx) => {
+    const shelfStore = tx.objectStore(STORE_SHELVES);
+    const itemStore = tx.objectStore(STORE_ITEMS);
+    shelfStore.clear();
+    itemStore.clear();
+    shelfRecords.forEach((record) => shelfStore.put(record));
+    itemRecords.forEach((record) => itemStore.put(record));
+    return undefined;
   });
 }
 
 async function dbClearStore(storeName) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readwrite");
-    const store = tx.objectStore(storeName);
-    const req = store.clear();
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+  return runTransaction(storeName, "readwrite", (tx) => {
+    tx.objectStore(storeName).clear();
+    return undefined;
   });
 }
 
 async function dbDelete(storeName, key) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readwrite");
-    const store = tx.objectStore(storeName);
-    const req = store.delete(key);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+  return runTransaction(storeName, "readwrite", (tx) => {
+    tx.objectStore(storeName).delete(key);
+    return undefined;
+  });
+}
+
+async function dbDeleteShelfWithItems(shelfId) {
+  return runTransaction([STORE_SHELVES, STORE_ITEMS], "readwrite", (tx) => {
+    const itemStore = tx.objectStore(STORE_ITEMS);
+    const index = itemStore.index("shelfId");
+    const request = index.openCursor(IDBKeyRange.only(shelfId));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor) {
+        cursor.delete();
+        cursor.continue();
+      }
+    };
+    tx.objectStore(STORE_SHELVES).delete(shelfId);
+    return undefined;
   });
 }
 
 async function dbGetItemsByShelf(shelfId) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_ITEMS, "readonly");
-    const store = tx.objectStore(STORE_ITEMS);
-    const index = store.index("shelfId");
-    const req = index.getAll(shelfId);
-    req.onsuccess = () => {
-      const list = req.result || [];
+  return runTransaction(STORE_ITEMS, "readonly", (tx, state) => {
+    const request = tx.objectStore(STORE_ITEMS).index("shelfId").getAll(shelfId);
+    request.onsuccess = () => {
+      const list = request.result || [];
       list.sort((a, b) => {
         const orderA = typeof a.order === "number" ? a.order : Number.MAX_SAFE_INTEGER;
         const orderB = typeof b.order === "number" ? b.order : Number.MAX_SAFE_INTEGER;
         if (orderA !== orderB) return orderA - orderB;
         return (b.createdAt || 0) - (a.createdAt || 0);
       });
-      resolve(list);
+      state.value = list;
     };
-    req.onerror = () => reject(req.error);
   });
 }
