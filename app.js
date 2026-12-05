@@ -1,8 +1,36 @@
-const APP_VERSION = "v5.1";
-const STORAGE_KEY_CONSENT = "record_shelf_consent_v5_1";
-const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v5_1";
-const STORAGE_KEY_SERVICE = "record_shelf_service_v5_1";
-const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v5_1";
+const APP_VERSION = "v5.2";
+
+// 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
+const memoryStorage = new Map();
+
+function safeStorageGet(key) {
+  try {
+    return window.safeStorageGet(key);
+  } catch {
+    return memoryStorage.has(key) ? memoryStorage.get(key) : null;
+  }
+}
+
+function safeStorageSet(key, value) {
+  try {
+    window.safeStorageSet(key, String(value));
+  } catch {
+    memoryStorage.set(key, String(value));
+  }
+}
+
+function safeStorageRemove(key) {
+  try {
+    window.safeStorageRemove(key);
+  } catch {
+    memoryStorage.delete(key);
+  }
+}
+
+const STORAGE_KEY_CONSENT = "record_shelf_consent_v5_2";
+const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v5_2";
+const STORAGE_KEY_SERVICE = "record_shelf_service_v5_2";
+const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v5_2";
 const STORAGE_KEY_ACTIVE_SHELF = "record_shelf_active_shelf_v2";
 const STORAGE_KEY_THEME = "record_shelf_theme_v1";
 const STORAGE_KEY_SEARCH_OPEN = "record_shelf_search_open_v3";
@@ -251,7 +279,7 @@ function syncControlsToSpModal() {
 // カスタム再生先サービスの読み込み・描画
 function loadCustomServices() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_CUSTOM_SERVICES);
+    const raw = safeStorageGet(STORAGE_KEY_CUSTOM_SERVICES);
     const parsed = raw ? JSON.parse(raw) : [];
     customServices = Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -260,7 +288,7 @@ function loadCustomServices() {
 }
 
 function saveCustomServices() {
-  localStorage.setItem(STORAGE_KEY_CUSTOM_SERVICES, JSON.stringify(customServices));
+  safeStorageSet(STORAGE_KEY_CUSTOM_SERVICES, JSON.stringify(customServices));
 }
 
 function getAllServices() {
@@ -269,7 +297,7 @@ function getAllServices() {
 
 function renderServiceSelect() {
   const all = getAllServices();
-  const savedId = localStorage.getItem(STORAGE_KEY_SERVICE) || "spotify";
+  const savedId = safeStorageGet(STORAGE_KEY_SERVICE) || "spotify";
   const selectedId = all.some((s) => s.id === savedId) ? savedId : all[0].id;
 
   [serviceSelect, spServiceSelect].forEach((sel) => {
@@ -284,7 +312,7 @@ function renderServiceSelect() {
     sel.value = selectedId;
   });
 
-  localStorage.setItem(STORAGE_KEY_SERVICE, selectedId);
+  safeStorageSet(STORAGE_KEY_SERVICE, selectedId);
 }
 
 function renderCustomServiceList() {
@@ -356,7 +384,7 @@ async function createNewShelfFlow() {
   await dbPut(STORE_SHELVES, newShelf);
   shelves.push(newShelf);
   activeShelfId = newShelf.id;
-  localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+  safeStorageSet(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
   renderTabs();
   await loadAndRenderShelf();
   renderSearchResults();
@@ -364,7 +392,15 @@ async function createNewShelfFlow() {
 
 // 初期データ（DB空時・初期化時）
 async function seedInitialDataIfEmpty() {
-  shelves = await dbGetAll(STORE_SHELVES);
+  try {
+    shelves = await dbGetAll(STORE_SHELVES);
+  } catch (err) {
+    console.warn("DB read failed, using in-memory fallback:", err);
+    shelves = [{ id: "shelf-default", name: "マイコレクション", createdAt: Date.now() }];
+    activeShelfId = shelves[0].id;
+    currentItems = [];
+    return;
+  }
 
   if (shelves.length === 0) {
     const defaultShelf = {
@@ -405,7 +441,7 @@ async function seedInitialDataIfEmpty() {
     shelves.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   }
 
-  const savedShelfId = localStorage.getItem(STORAGE_KEY_ACTIVE_SHELF);
+  const savedShelfId = safeStorageGet(STORAGE_KEY_ACTIVE_SHELF);
   activeShelfId = shelves.some((s) => s.id === savedShelfId)
     ? savedShelfId
     : shelves[0].id;
@@ -448,7 +484,7 @@ declineConsentBtn.addEventListener("click", () => {
 
 acceptConsentBtn.addEventListener("click", async () => {
   if (!consentAgreeCheck.checked) return;
-  localStorage.setItem(STORAGE_KEY_CONSENT, JSON.stringify({
+  safeStorageSet(STORAGE_KEY_CONSENT, JSON.stringify({
     agreed: true,
     version: APP_VERSION,
     agreedAt: new Date().toISOString()
@@ -471,14 +507,14 @@ spOpenPolicyModalBtn.addEventListener("click", () => {
 // Safari 注意モーダル制御（同意済みユーザー向け）
 function maybeShowSafariNotice() {
   if (!isSafariBrowser()) return;
-  if (localStorage.getItem(STORAGE_KEY_SAFARI_SUPPRESS) === "true") return;
+  if (safeStorageGet(STORAGE_KEY_SAFARI_SUPPRESS) === "true") return;
   suppressSafariNoticeCheck.checked = false;
   safariNoticeModal.classList.remove("hidden");
 }
 
 function closeSafariNoticeModal() {
   if (suppressSafariNoticeCheck.checked) {
-    localStorage.setItem(STORAGE_KEY_SAFARI_SUPPRESS, "true");
+    safeStorageSet(STORAGE_KEY_SAFARI_SUPPRESS, "true");
   }
   safariNoticeModal.classList.add("hidden");
 }
@@ -519,11 +555,11 @@ async function bootApplication() {
 
 // 初期化（同意チェックを先に行い、未同意ならDB構築前にポップアップ提示）
 async function init() {
-  const savedTheme = localStorage.getItem(STORAGE_KEY_THEME) || "dark";
+  const savedTheme = safeStorageGet(STORAGE_KEY_THEME) || "dark";
   applyTheme(savedTheme);
 
   const onThemeChange = (val) => {
-    localStorage.setItem(STORAGE_KEY_THEME, val);
+    safeStorageSet(STORAGE_KEY_THEME, val);
     applyTheme(val);
   };
   themeSelect.addEventListener("change", () => onThemeChange(themeSelect.value));
@@ -533,20 +569,20 @@ async function init() {
   renderServiceSelect();
 
   const onServiceChange = (val) => {
-    localStorage.setItem(STORAGE_KEY_SERVICE, val);
+    safeStorageSet(STORAGE_KEY_SERVICE, val);
     serviceSelect.value = val;
     spServiceSelect.value = val;
   };
   serviceSelect.addEventListener("change", () => onServiceChange(serviceSelect.value));
   spServiceSelect.addEventListener("change", () => onServiceChange(spServiceSelect.value));
 
-  const savedSearchOpen = localStorage.getItem(STORAGE_KEY_SEARCH_OPEN);
+  const savedSearchOpen = safeStorageGet(STORAGE_KEY_SEARCH_OPEN);
   const initialSearchOpen = savedSearchOpen === null ? true : savedSearchOpen === "true";
   applySearchPanelState(initialSearchOpen);
 
   const onToggleSearch = () => {
     const nextOpen = searchPanel.classList.contains("collapsed");
-    localStorage.setItem(STORAGE_KEY_SEARCH_OPEN, String(nextOpen));
+    safeStorageSet(STORAGE_KEY_SEARCH_OPEN, String(nextOpen));
     applySearchPanelState(nextOpen);
     if (nextOpen) {
       searchInput.focus();
@@ -564,7 +600,7 @@ async function init() {
 
   let hasConsent = false;
   try {
-    const rawConsent = localStorage.getItem(STORAGE_KEY_CONSENT);
+    const rawConsent = safeStorageGet(STORAGE_KEY_CONSENT);
     const parsedConsent = rawConsent ? JSON.parse(rawConsent) : null;
     hasConsent = Boolean(parsedConsent && parsedConsent.agreed);
   } catch {
@@ -612,7 +648,7 @@ function renderTabs() {
       movingSourceItemId = null;
       moveModeBanner.classList.add("hidden");
       activeShelfId = shelf.id;
-      localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+      safeStorageSet(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
       renderTabs();
       await loadAndRenderShelf();
       renderSearchResults();
@@ -971,7 +1007,7 @@ deleteShelfBtn.addEventListener("click", async () => {
 
   shelves = shelves.filter((s) => s.id !== target.id);
   activeShelfId = shelves[0].id;
-  localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+  safeStorageSet(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
   renderTabs();
   await loadAndRenderShelf();
   renderSearchResults();
@@ -1499,7 +1535,7 @@ addServiceForm.addEventListener("submit", (e) => {
   renderServiceSelect();
   serviceSelect.value = newService.id;
   spServiceSelect.value = newService.id;
-  localStorage.setItem(STORAGE_KEY_SERVICE, newService.id);
+  safeStorageSet(STORAGE_KEY_SERVICE, newService.id);
   renderCustomServiceList();
   addServiceForm.reset();
 });
@@ -1603,8 +1639,8 @@ exportJsonBtn.addEventListener("click", async () => {
       version: APP_VERSION,
       exportedAt: new Date().toISOString(),
       preferences: {
-        theme: localStorage.getItem(STORAGE_KEY_THEME) || "dark",
-        service: localStorage.getItem(STORAGE_KEY_SERVICE) || "spotify",
+        theme: safeStorageGet(STORAGE_KEY_THEME) || "dark",
+        service: safeStorageGet(STORAGE_KEY_SERVICE) || "spotify",
         customServices
       },
       shelves: allShelves,
@@ -1728,11 +1764,11 @@ importJsonInput.addEventListener("change", async () => {
           renderServiceSelect();
         }
         if (data.preferences.theme) {
-          localStorage.setItem(STORAGE_KEY_THEME, data.preferences.theme);
+          safeStorageSet(STORAGE_KEY_THEME, data.preferences.theme);
           applyTheme(data.preferences.theme);
         }
         if (data.preferences.service) {
-          localStorage.setItem(STORAGE_KEY_SERVICE, data.preferences.service);
+          safeStorageSet(STORAGE_KEY_SERVICE, data.preferences.service);
           serviceSelect.value = data.preferences.service;
           spServiceSelect.value = data.preferences.service;
         }
@@ -1740,7 +1776,7 @@ importJsonInput.addEventListener("change", async () => {
 
       shelves = restoredShelves;
       activeShelfId = shelves[0].id;
-      localStorage.setItem(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
+      safeStorageSet(STORAGE_KEY_ACTIVE_SHELF, activeShelfId);
     } else {
       const existingShelves = await dbGetAll(STORE_SHELVES);
       const existingItems = await dbGetAll(STORE_ITEMS);
@@ -1834,7 +1870,7 @@ resetDbBtn.addEventListener("click", async () => {
   try {
     await dbClearStore(STORE_SHELVES);
     await dbClearStore(STORE_ITEMS);
-    localStorage.removeItem(STORAGE_KEY_ACTIVE_SHELF);
+    safeStorageRemove(STORAGE_KEY_ACTIVE_SHELF);
     searchCache.clear();
     fetchedGroups = [];
     searchResults.innerHTML = "";

@@ -6,7 +6,14 @@ const STORE_ITEMS = "items";
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB is not supported in this browser."));
+      return;
+    }
     const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onblocked = () => {
+      console.warn("IndexedDB open blocked by another tab.");
+    };
 
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
