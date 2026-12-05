@@ -1,4 +1,4 @@
-const APP_VERSION = "v5.5";
+const APP_VERSION = "v5.5.1";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -1116,19 +1116,70 @@ function normalizeMatchText(value) {
   return String(value || "").normalize("NFKC").toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 }
 
-function getMusicBrainzArtistName(rg) {
-  return (rg["artist-credit"] || []).map((ac) => ac.name || ac.artist?.name || "").join("");
+function normalizeReleaseTitle(value) {
+  return normalizeMatchText(value)
+    .replace(/(deluxeedition|deluxeversion|expandededition|expandedversion|remastered|remaster|anniversaryedition|specialedition|limitededition|bonusedition|edition|version|通常盤|初回限定盤|限定盤|デラックス盤|デラックスエディション|リマスター版)$/u, "");
+}
+
+function getMusicBrainzArtistNames(rg) {
+  const credits = Array.isArray(rg["artist-credit"]) ? rg["artist-credit"] : [];
+  return credits.flatMap((ac) => [ac?.name, ac?.artist?.name]).filter(Boolean).map(normalizeMatchText);
 }
 
 function matchMusicBrainzRelease(appleResult, musicBrainzGroups) {
   const title = normalizeMatchText(appleResult.collectionName);
+  const baseTitle = normalizeReleaseTitle(appleResult.collectionName);
   const artist = normalizeMatchText(appleResult.artistName);
   if (!title || !artist) return null;
-  // 誤ったジャケットを紐付けないよう、作品名・アーティスト名の両方が一致する場合だけ採用。
-  return musicBrainzGroups.find((rg) =>
-    normalizeMatchText(rg.title) === title &&
-    normalizeMatchText(getMusicBrainzArtistName(rg)) === artist
-  ) || null;
+
+  let best = null;
+  let bestScore = 0;
+  for (const rg of musicBrainzGroups) {
+    const mbTitle = normalizeMatchText(rg.title);
+    const mbBaseTitle = normalizeReleaseTitle(rg.title);
+    const artistNames = getMusicBrainzArtistNames(rg);
+
+    // 作品名は完全一致、または「Deluxe Edition」等の版表記を除いた一致を要求。
+    let titleScore = 0;
+    if (mbTitle === title) titleScore = 4;
+    else if (baseTitle && mbBaseTitle === baseTitle) titleScore = 3;
+    else if (mbTitle && title.length >= 6 && mbTitle.length >= 6 &&
+      (mbTitle.startsWith(title) || title.startsWith(mbTitle))) titleScore = 2;
+    if (!titleScore) continue;
+
+    // アーティストはクレジット全体の完全一致に加え、複数名義・表記差を許容。
+    let artistScore = 0;
+    if (artistNames.includes(artist)) artistScore = 4;
+    else if (artistNames.some((name) => name.length >= 3 && artist.length >= 3 &&
+      (name.startsWith(artist) || artist.startsWith(name)))) artistScore = 2;
+    if (!artistScore) continue;
+
+    const score = titleScore + artistScore;
+    if (score > bestScore) {
+      best = rg;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+async function fetchMusicBrainzMatchesForAppleResults(appleResults) {
+  const targets = appleResults.slice(0, 24).filter((item) => item.collectionName && item.artistName);
+  if (!targets.length) return [];
+  const quote = (value) => String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const clauses = targets.map((item) =>
+    `(releasegroup:"${quote(item.collectionName)}" AND artist:"${quote(item.artistName)}")`
+  );
+  const query = clauses.join(" OR ");
+  try {
+    const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(query)}&fmt=json&limit=100`;
+    const res = await fetch(url, { headers: { "Accept": "application/json" } });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data["release-groups"] || [];
+  } catch {
+    return [];
+  }
 }
 
 function getReleaseTypeLabel(rg) {
@@ -1186,7 +1237,14 @@ async function fetchSearchPage(isAppend) {
     if (!results) {
       const appleData = await requestAppleAlbumSearch(lastQuery, lastSearchMode);
       const appleResults = (appleData.results || []).filter((item) => item.collectionName && item.artistName);
-      const mbGroups = appleResults.length ? await fetchMusicBrainzMatches(lastQuery, lastSearchMode) : [];
+      let mbGroups = appleResults.length ? await fetchMusicBrainzMatches(lastQuery, lastSearchMode) : [];
+      const initialMatches = appleResults.reduce((count, item) => count + (matchMusicBrainzRelease(item, mbGroups) ? 1 : 0), 0);
+      // 検索語だけではMusicBrainz側の候補が不足する場合、上位作品を作品名＋アーティスト名で追加照合。
+      if (appleResults.length && initialMatches < Math.min(appleResults.length, 8)) {
+        const targetedGroups = await fetchMusicBrainzMatchesForAppleResults(appleResults);
+        const seen = new Set(mbGroups.map((rg) => rg.id));
+        mbGroups = mbGroups.concat(targetedGroups.filter((rg) => !seen.has(rg.id)));
+      }
       results = appleResults.map((item) => {
         const mb = matchMusicBrainzRelease(item, mbGroups);
         return {
