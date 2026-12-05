@@ -1,3 +1,6 @@
+/* 共通の非表示ユーティリティ。HTMLの hidden クラスを確実に反映する。 */
+.hidden { display: none !important; }
+
 :root {
   /* ダークモード（デフォルト） */
   --bg-page: #141210;
