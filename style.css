@@ -1220,12 +1220,13 @@ body.has-wallpaper .app-header { background: rgba(20,18,16,.80); }
 }
 
 
-/* v6.6: タッチ端末では編集・削除・外部リンク操作を常時表示する */
+/* v6.7: タッチ端末ではジャケットをタップしたときだけ操作アイコンを表示 */
 @media (hover: none), (pointer: coarse) {
   .jacket-card { cursor: default; }
   .jacket-card:hover { transform: none; }
   .jacket-card:hover .jacket-label { opacity: 1; }
-  .card-actions {
+  .jacket-card:hover .card-actions { display: none; }
+  .jacket-card.actions-visible .card-actions {
     display: flex;
     top: 6px;
     right: 6px;

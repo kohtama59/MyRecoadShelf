@@ -1,4 +1,4 @@
-const APP_VERSION = "v6.6";
+const APP_VERSION = "v6.7";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -1105,10 +1105,18 @@ function createJacketCard(item) {
       return;
     }
 
-    // タッチ端末ではジャケット本体のタップで外部アプリへ遷移させない。
-    // 外部リンクはカード上の「↗」ボタンから明示的に開く。
+    // タッチ端末では、ジャケットをタップすると操作アイコンを表示する。
+    // アイコンが表示されているカードを再度タップすると閉じる。
+    // 別のカードをタップした場合は、前のカードのアイコンを閉じて切り替える。
     const touchUi = window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches;
-    if (touchUi) return;
+    if (touchUi) {
+      const wasVisible = card.classList.contains("actions-visible");
+      document.querySelectorAll(".jacket-card.actions-visible").forEach((visibleCard) => {
+        visibleCard.classList.remove("actions-visible");
+      });
+      if (!wasVisible) card.classList.add("actions-visible");
+      return;
+    }
     openItemLink(item);
   });
 
