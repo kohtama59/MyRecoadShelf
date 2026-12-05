@@ -1,7 +1,7 @@
 // IndexedDB persistence layer. DB name, version, store names and key paths are
-// names and key paths remain unchanged. Version 5 rechecks/repairs the shelfId index without clearing records.
+// names and key paths remain unchanged. Version 4 rechecks/repairs the shelfId index without clearing records.
 const DB_NAME = "MyRecordShelfDB";
-const DB_VERSION = 5;
+const DB_VERSION = 4;
 const STORE_SHELVES = "shelves";
 const STORE_ITEMS = "items";
 

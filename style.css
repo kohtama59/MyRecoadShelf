@@ -1,3 +1,4 @@
+/* HTML標準のhidden属性も確実に反映する。 */
 [hidden] { display: none !important; }
 /* 共通の非表示ユーティリティ。HTMLの hidden クラスを確実に反映する。 */
 .hidden { display: none !important; }

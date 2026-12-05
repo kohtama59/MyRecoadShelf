@@ -1,4 +1,4 @@
-const APP_VERSION = "v6.2";
+const APP_VERSION = "v6.3";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -179,6 +179,7 @@ let fetchedGroups = [];
 let selectedTypeFilter = "ALL";
 let selectedSortOrder = "relevance";
 let searchRequestId = 0;
+let musicBrainzSearchWarning = "";
 let customPreviewUrl = null;
 let editPreviewUrl = null;
 
@@ -1250,38 +1251,44 @@ deleteShelfBtn.addEventListener("click", async () => {
 // Apple由来の画像・プレビューは利用せず、画像は従来のCAAのみ参照する。
 // =========================================
 function buildMusicBrainzQuery(rawQuery, mode) {
-  const words = rawQuery.trim().split(/\s+/).filter(Boolean);
-  const escapedPhrase = rawQuery.trim().replace(/"/g, '\\"');
-  const escapedWords = words.map((w) => w.replace(/"/g, '\\"'));
+  const phrase = String(rawQuery || "").trim().replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const words = String(rawQuery || "").trim().split(/\s+/u).filter(Boolean);
+  const escapedWords = words.map((word) => word.replace(/\\/g, "\\\\").replace(/"/g, '\\"'));
 
   if (mode === "artist") {
     if (escapedWords.length > 1) {
-      return `artist:"${escapedPhrase}" OR (${escapedWords.map((w) => `artist:${w}`).join(" AND ")})`;
+      return `artist:"${phrase}" OR (${escapedWords.map((word) => `artist:${word}`).join(" AND ")})`;
     }
-    return `artist:"${escapedPhrase}"`;
+    return `artist:"${phrase}"`;
   }
+
+  // Release Group検索では inc=aliases は使わず、検索フィールド alias を明示する。
+  // これにより日本語別名でも検索できる。releasegroup側の一致も併用して通常タイトルを維持する。
   if (mode === "title") {
-    // Release Group aliases are searchable through the alias field. The API
-    // does not support inc=aliases for Release Groups.
-    const titleClauses = [`alias:"${escapedPhrase}"`, `releasegroup:"${escapedPhrase}"`];
     if (escapedWords.length > 1) {
-      titleClauses.push(`(${escapedWords.map((w) => `alias:${w}`).join(" AND ")})`);
-      titleClauses.push(`(${escapedWords.map((w) => `releasegroup:${w}`).join(" AND ")})`);
+      const aliasWords = escapedWords.map((word) => `alias:${word}`).join(" AND ");
+      const titleWords = escapedWords.map((word) => `releasegroup:${word}`).join(" AND ");
+      return `alias:"${phrase}" OR releasegroup:"${phrase}" OR (${aliasWords}) OR (${titleWords})`;
     }
-    return `(${titleClauses.join(" OR ")})`;
+    return `alias:"${phrase}" OR releasegroup:"${phrase}"`;
   }
-  // 「すべて検索」でも日本語別名を検索対象に含める。
-  const allClauses = [
-    `alias:"${escapedPhrase}"`,
-    `releasegroup:"${escapedPhrase}"`,
-    `artist:"${escapedPhrase}"`
-  ];
+
   if (escapedWords.length > 1) {
-    allClauses.push(`(${escapedWords.map((w) => `alias:${w}`).join(" AND ")})`);
-    allClauses.push(`(${escapedWords.map((w) => `releasegroup:${w}`).join(" AND ")})`);
-    allClauses.push(`(${escapedWords.map((w) => `artist:${w}`).join(" AND ")})`);
+    return `alias:"${phrase}" OR releasegroup:"${phrase}" OR (${escapedWords.join(" AND ")})`;
   }
-  return `(${allClauses.join(" OR ")})`;
+  return `alias:"${phrase}" OR releasegroup:"${phrase}"`;
+}
+
+async function readMusicBrainzJson(response) {
+  if (!response.ok) {
+    let detail = "";
+    try { detail = (await response.text()).slice(0, 180); } catch { /* ignore body read failure */ }
+    throw new Error(`MusicBrainz API HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+  }
+  // SafariでJSONを直接開いた際の表示文字化けと、アプリ内部の文字列処理を混同しないようUTF-8を明示する。
+  const bytes = await response.arrayBuffer();
+  const jsonText = new TextDecoder("utf-8").decode(bytes);
+  return JSON.parse(jsonText);
 }
 
 function requestAppleAlbumSearch(query, mode, attributeOverride = null) {
@@ -1331,25 +1338,16 @@ async function fetchMusicBrainzMatches(query, mode) {
     const mbQuery = buildMusicBrainzQuery(query, mode);
     const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(mbQuery)}&fmt=json&limit=100`;
     const res = await fetch(url, { headers: { "Accept": "application/json" } });
-    if (!res.ok) return [];
-    const data = await res.json();
+    const data = await readMusicBrainzJson(res);
     const groups = data["release-groups"] || [];
-    // Release Group responses do not expose aliases. Preserve a Japanese
-    // title query when the alias field returned a matching release group.
-    if (hasJapaneseText(query)) {
-      return groups.map((group) => {
-        const isArtistMatch = mode === "all" && musicBrainzGroupMatchesArtistQuery(group, query);
-        return {
-          ...group,
-          mrsJapaneseQueryTitle: mode === "title" || (mode === "all" && !isArtistMatch)
-            ? query.trim()
-            : ""
-        };
-      });
+    // alias検索で一致した日本語検索語を表示候補として保持する。
+    if (mode !== "artist" && hasJapaneseText(query)) {
+      groups.forEach((group) => { group._mrsPreferredTitle = query.trim(); });
     }
     return groups;
   } catch (error) {
-    console.warn("MusicBrainz search failed:", error);
+    musicBrainzSearchWarning = error?.message || "MusicBrainzへの接続に失敗しました。";
+    console.warn("MusicBrainz title/artist search failed:", error);
     return [];
   }
 }
@@ -1376,24 +1374,22 @@ async function fetchMusicBrainzCombinedMatches(query) {
   if (!candidates.length) return [];
   const quote = (value) => String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const clauses = candidates.map(({ artist, title }) =>
-    `(artist:"${quote(artist)}" AND (alias:"${quote(title)}" OR releasegroup:"${quote(title)}"))`
+    `(artist:"${quote(artist)}" AND (releasegroup:"${quote(title)}" OR alias:"${quote(title)}"))`
   );
   try {
     const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(clauses.join(" OR "))}&fmt=json&limit=100`;
     const res = await fetch(url, { headers: { "Accept": "application/json" } });
-    if (!res.ok) return [];
-    const data = await res.json();
+    const data = await readMusicBrainzJson(res);
     const groups = data["release-groups"] || [];
-    return groups.map((group) => {
-      const matchedCandidate = candidates.find(({ artist }) => musicBrainzGroupMatchesArtistQuery(group, artist));
-      return {
-        ...group,
-        mrsJapaneseQueryTitle: matchedCandidate && hasJapaneseText(matchedCandidate.title)
-          ? matchedCandidate.title
-          : ""
-      };
+    groups.forEach((group) => {
+      const candidate = candidates.find(({ artist, title }) =>
+        hasJapaneseText(title) && musicBrainzGroupMatchesArtistQuery(group, artist)
+      );
+      if (candidate) group._mrsPreferredTitle = candidate.title;
     });
+    return groups;
   } catch (error) {
+    musicBrainzSearchWarning = error?.message || "MusicBrainzへの接続に失敗しました。";
     console.warn("MusicBrainz combined search failed:", error);
     return [];
   }
@@ -1402,8 +1398,7 @@ async function fetchMusicBrainzCombinedMatches(query) {
 function releaseGroupMatchesAlbumTitle(rg, query) {
   const q = normalizeMatchText(query);
   if (!q) return false;
-  if (normalizeMatchText(rg?.mrsJapaneseQueryTitle) === q) return true;
-  const titles = [rg?.title, ...(Array.isArray(rg?.aliases) ? rg.aliases.map((alias) => alias?.name) : [])]
+  const titles = [rg?._mrsPreferredTitle, rg?.title, ...(Array.isArray(rg?.aliases) ? rg.aliases.map((alias) => alias?.name) : [])]
     .filter(Boolean).map(normalizeMatchText);
   return titles.some((title) => title === q || title.includes(q) || q.includes(title));
 }
@@ -1411,6 +1406,7 @@ function releaseGroupMatchesAlbumTitle(rg, query) {
 // 日本語検索ではMusicBrainzの日本語別名を優先して表示する。
 // localeだけに依存せず、実際に日本語文字を含む別名も拾う。
 function getPreferredJapaneseTitle(rg, fallback = "") {
+  if (hasJapaneseText(rg?._mrsPreferredTitle)) return rg._mrsPreferredTitle;
   const aliases = Array.isArray(rg?.aliases) ? rg.aliases.filter((alias) => alias?.name) : [];
   const japaneseAliases = aliases.filter((alias) =>
     alias.locale === "ja" || hasJapaneseText(alias.name)
@@ -1424,11 +1420,7 @@ function getPreferredJapaneseTitle(rg, fallback = "") {
     if (aLocale !== bLocale) return bLocale - aLocale;
     return Number(Boolean(b.primary)) - Number(Boolean(a.primary));
   });
-  return japaneseAliases[0]?.name ||
-    (hasJapaneseText(fallback) ? fallback : "") ||
-    rg?.title ||
-    fallback ||
-    "（タイトル不明）";
+  return japaneseAliases[0]?.name || rg?.title || fallback || "（タイトル不明）";
 }
 
 function mapMusicBrainzGroupToResult(rg) {
@@ -1438,7 +1430,7 @@ function mapMusicBrainzGroupToResult(rg) {
     ...rg,
     id: rg.id,
     musicBrainzId: rg.id,
-    title: getPreferredJapaneseTitle(rg, rg.mrsJapaneseQueryTitle || ""),
+    title: getPreferredJapaneseTitle(rg),
     "artist-credit": japaneseCredit
       ? [{ name: japaneseCredit, joinphrase: "" }]
       : credits,
@@ -1507,7 +1499,7 @@ function matchMusicBrainzRelease(appleResult, musicBrainzGroups, preferredQueryT
   let best = null;
   let bestScore = 0;
   for (const rg of musicBrainzGroups) {
-    const mbTitles = [rg.title, ...(Array.isArray(rg.aliases) ? rg.aliases.map((alias) => alias?.name) : [])]
+    const mbTitles = [rg._mrsPreferredTitle, rg.title, ...(Array.isArray(rg.aliases) ? rg.aliases.map((alias) => alias?.name) : [])]
       .filter(Boolean).map((value) => ({ exact: normalizeMatchText(value), base: normalizeReleaseTitle(value) }));
     const artistNames = getMusicBrainzArtistNames(rg);
 
@@ -1544,10 +1536,11 @@ async function fetchMusicBrainzMatchesForAppleResults(appleResults) {
   try {
     const url = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(query)}&fmt=json&limit=100`;
     const res = await fetch(url, { headers: { "Accept": "application/json" } });
-    if (!res.ok) return [];
-    const data = await res.json();
+    const data = await readMusicBrainzJson(res);
     return data["release-groups"] || [];
-  } catch {
+  } catch (error) {
+    musicBrainzSearchWarning = error?.message || "MusicBrainzへの接続に失敗しました。";
+    console.warn("MusicBrainz Apple-result matching failed:", error);
     return [];
   }
 }
@@ -1625,6 +1618,7 @@ async function startNewSearch() {
 async function fetchSearchPage(requestId = searchRequestId) {
   if (!lastQuery) return;
   statusText.textContent = "検索中...";
+  musicBrainzSearchWarning = "";
 
   try {
     const normalizedQuery = lastQuery.normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/g, " ");
@@ -1683,7 +1677,8 @@ async function fetchSearchPage(requestId = searchRequestId) {
       }
 
       const queryCandidates = lastSearchMode === "all" ? splitArtistAlbumQuery(lastQuery) : [];
-      const titleQueryGroups = lastSearchMode === "title"
+      const isJapaneseSingleTitleSearch = lastSearchMode === "all" && queryCandidates.length === 0 && hasJapaneseText(lastQuery);
+      const titleQueryGroups = (lastSearchMode === "title" || isJapaneseSingleTitleSearch)
         ? mbGroups.filter((rg) => releaseGroupMatchesAlbumTitle(rg, lastQuery))
         : [];
       const mappedAppleResults = appleResults.map((item) => {
@@ -1701,9 +1696,7 @@ async function fetchSearchPage(requestId = searchRequestId) {
         return {
           id: mb?.id || `apple-${item.collectionId || item.trackId || normalizeMatchText(item.collectionName + item.artistName)}`,
           musicBrainzId: mb?.id || null,
-          title: mb
-            ? getPreferredJapaneseTitle(mb, mb.mrsJapaneseQueryTitle || item.collectionName)
-            : item.collectionName,
+          title: mb ? getPreferredJapaneseTitle(mb, item.collectionName) : item.collectionName,
           "artist-credit": [{ name: localizedArtist || item.artistName, joinphrase: "" }],
           "first-release-date": item.releaseDate ? item.releaseDate.slice(0, 10) : "",
           "primary-type": mb?.["primary-type"] || "Album",
@@ -1724,10 +1717,10 @@ async function fetchSearchPage(requestId = searchRequestId) {
       } else if (lastSearchMode === "title") {
         // Appleに英字タイトルがあっても、日本語タイトルで見つかったMusicBrainz作品を必ず候補に含める。
         directMbResults = titleQueryGroups.map(mapMusicBrainzGroupToResult);
-      } else if (lastSearchMode === "all" && hasJapaneseText(lastQuery)) {
-        // 「すべて検索」の単語検索でも、日本語別名に一致した作品を候補に含める。
+      } else if (lastSearchMode === "all" && queryCandidates.length === 0) {
+        // 既定の「すべて」検索でも、日本語別名から見つかったMB作品をAppleの表記に依存せず表示する。
         directMbResults = mbGroups
-          .filter((rg) => normalizeMatchText(rg.mrsJapaneseQueryTitle) === normalizeMatchText(lastQuery))
+          .filter((rg) => releaseGroupMatchesAlbumTitle(rg, lastQuery))
           .map(mapMusicBrainzGroupToResult);
       }
 
@@ -1747,13 +1740,15 @@ async function fetchSearchPage(requestId = searchRequestId) {
     if (fetchedGroups.length === 0) {
       filterBar.classList.add("hidden");
       searchResults.innerHTML = "";
-      statusText.textContent = "見つかりませんでした。アーティスト名と作品名を空白で区切るか、どちらか一方だけでも検索してみてください。";
+      statusText.textContent = musicBrainzSearchWarning
+        ? `見つかりませんでした。MusicBrainz: ${musicBrainzSearchWarning}`
+        : "見つかりませんでした。アーティスト名と作品名を空白で区切るか、どちらか一方だけでも検索してみてください。";
       return;
     }
 
     renderFilterButtons();
     renderSearchResults();
-    statusText.textContent = `${fetchedGroups.length}件を表示中。アーティスト名＋作品名の複合検索にも対応しています。`;
+    statusText.textContent = `${fetchedGroups.length}件を表示中。アーティスト名＋作品名の複合検索にも対応しています。${musicBrainzSearchWarning ? `（MusicBrainz補助検索に失敗: ${musicBrainzSearchWarning}）` : ""}`;
   } catch (err) {
     if (requestId !== searchRequestId) return;
     console.error("Search failed:", err);
