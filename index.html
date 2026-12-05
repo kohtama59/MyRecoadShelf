@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Record Shelf v6.1</title>
-  <link rel="stylesheet" href="style.css?v=6.1" />
+  <title>My Record Shelf v6.2</title>
+  <link rel="stylesheet" href="style.css?v=6.2" />
 </head>
 <body>
   <header class="app-header">
     <div class="header-inner">
       <div class="brand-row">
         <div class="brand">
-          <h1>My Record Shelf <span class="version-badge">v6.1</span></h1>
+          <h1>My Record Shelf <span class="version-badge">v6.2</span></h1>
           <span class="subtitle">Local Music Collection</span>
         </div>
         <button id="menuModalBtn" class="menu-modal-btn" type="button" aria-label="メニューを開く">
@@ -138,7 +138,7 @@
       <div id="searchResults" class="search-results"></div>
     </section>
 
-    <section id="bootErrorPanel" class="boot-error-panel hidden" role="alert" aria-live="assertive">
+    <section id="bootErrorPanel" class="boot-error-panel hidden" hidden role="alert" aria-live="assertive">
       <strong>棚を読み込めませんでした</strong>
       <p id="bootErrorMessage">保存データには手を加えていません。通信・ブラウザの状態を確認して再試行してください。</p>
       <button id="retryBootBtn" class="btn-accent" type="button">棚の読み込みを再試行</button>
@@ -157,7 +157,7 @@
     <div class="modal-backdrop"></div>
     <div class="modal-card modal-card-wide">
       <h2 id="consentModalTitle">ご利用前の確認（ローカルDB・著作権ポリシー）</h2>
-      <p class="modal-desc">My Record Shelf v6.1 をご利用いただくにあたり、以下の内容をご確認ください。</p>
+      <p class="modal-desc">My Record Shelf v6.2 をご利用いただくにあたり、以下の内容をご確認ください。</p>
 
       <div class="policy-box">
         <h3>1. データの保存について</h3>
@@ -405,7 +405,7 @@
   </div>
 
   <!-- すべてのモーダル要素を構築してからアプリ本体を実行する -->
-  <script src="db.js?v=6.1"></script>
-  <script src="app.js?v=6.1"></script>
+  <script src="db.js?v=6.2"></script>
+  <script src="app.js?v=6.2"></script>
 </body>
 </html>

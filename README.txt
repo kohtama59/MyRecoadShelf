@@ -1,4 +1,4 @@
-My Record Shelf v6.1 - ローカル完結型レコード棚アプリ
+My Record Shelf v6.2 - ローカル完結型レコード棚アプリ
 
 【ファイル構成】
 - index.html : メイン画面・各種モーダル
@@ -63,3 +63,13 @@ My Record Shelf v6.1 - ローカル完結型レコード棚アプリ
 
 - hiddenクラスの共通CSSを追加し、起動エラーパネル等が初期状態で表示され続ける問題を修正。
 - 作品名検索でMusicBrainzの日本語タイトル一致結果を常に統合。
+
+
+【v6.2 の変更内容】
+- MusicBrainz Release Group 検索でサポートされていない inc=aliases を削除。これにより、検索APIがエラーになり候補が空になる問題を修正。
+- Release Group 検索の alias フィールドを利用し、日本語別名からも作品を検索。
+- Release Group検索応答には別名一覧が含まれないため、日本語別名検索で一致した日本語検索語を表示名のフォールバックとして保持。
+- 複合検索でも artist と (alias OR releasegroup) を組み合わせ、日本語作品名を検索。
+- 起動エラーパネルはHTML標準の hidden 属性でも初期非表示を保証。JavaScriptが起動失敗の詳細を取得した場合のみ表示。
+- IndexedDBのバージョンを5へ更新。既存ストア・レコードは削除せず、shelfIdインデックスの有無だけを再確認・補修。
+- 実機SafariおよびMusicBrainz実APIを使った確認は未実施。更新前にJSONバックアップを推奨。
