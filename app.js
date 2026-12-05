@@ -1,11 +1,11 @@
-const APP_VERSION = "v5.2";
+const APP_VERSION = "v5.3";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
 
 function safeStorageGet(key) {
   try {
-    return window.safeStorageGet(key);
+    return window.localStorage.getItem(key);
   } catch {
     return memoryStorage.has(key) ? memoryStorage.get(key) : null;
   }
@@ -13,7 +13,7 @@ function safeStorageGet(key) {
 
 function safeStorageSet(key, value) {
   try {
-    window.safeStorageSet(key, String(value));
+    window.localStorage.setItem(key, String(value));
   } catch {
     memoryStorage.set(key, String(value));
   }
@@ -21,16 +21,16 @@ function safeStorageSet(key, value) {
 
 function safeStorageRemove(key) {
   try {
-    window.safeStorageRemove(key);
+    window.localStorage.removeItem(key);
   } catch {
     memoryStorage.delete(key);
   }
 }
 
-const STORAGE_KEY_CONSENT = "record_shelf_consent_v5_2";
-const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v5_2";
-const STORAGE_KEY_SERVICE = "record_shelf_service_v5_2";
-const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v5_2";
+const STORAGE_KEY_CONSENT = "record_shelf_consent_v5_3";
+const STORAGE_KEY_SAFARI_SUPPRESS = "record_shelf_safari_notice_suppress_v5_3";
+const STORAGE_KEY_SERVICE = "record_shelf_service_v5_3";
+const STORAGE_KEY_CUSTOM_SERVICES = "record_shelf_custom_services_v5_3";
 const STORAGE_KEY_ACTIVE_SHELF = "record_shelf_active_shelf_v2";
 const STORAGE_KEY_THEME = "record_shelf_theme_v1";
 const STORAGE_KEY_SEARCH_OPEN = "record_shelf_search_open_v3";
