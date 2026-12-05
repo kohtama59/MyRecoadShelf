@@ -1,39 +1,26 @@
-My Record Shelf v6.3 - ローカル完結型レコード棚アプリ
+My Record Shelf v6.4
 
-【ファイル構成】
-- index.html : メイン画面・各種モーダル
-- style.css  : テーマ・棚表示・レスポンシブ表示
-- db.js      : IndexedDB 永続化モジュール
-- app.js     : 検索・画像参照・登録/編集・バックアップ機能
+今回の変更
+- アーティスト検索を二段階方式に変更。アーティスト候補を選択してから、そのMusicBrainz IDで作品一覧を取得します。
+- アーティスト候補には同名アーティストを区別する補足情報を表示します。
+- 作品一覧は100件単位で追加読み込みできます。
+- MusicBrainzのrelease-group検索で誤った inc=aliases を除去し、alias検索フィールドを使用します。
+- MusicBrainzへの通信を1.1秒間隔で直列化し、APIのレート制限に配慮します。
+- 検索結果のアプリ内キャッシュを廃止。検索通信には no-store を指定し、Apple JSONPにもキャッシュ回避パラメータを追加します。
+- HTML/CSS/JSの参照バージョンを6.4へ統一し、古いブラウザキャッシュの再利用を避けます。
+- 起動エラーパネルの表示を hidden 属性でも制御します。
 
-【主な機能】
-- 棚・ジャケット情報をブラウザ内のIndexedDB/localStorageに保存。ユーザーデータを外部サーバーへ送信しません。
-- Apple Search APIを日本向け設定（country=jp / lang=ja_jp）で検索。
-- MusicBrainz Release Groupのタイトル・別名検索を補助的に利用し、作品IDを使って重複を統合。
-- Cover Art Archiveの画像候補を利用。Apple由来の画像・プレビューは使用しません。
-- 棚ごとの壁紙、ライト/ダーク/システムテーマ、JSONバックアップ・復元に対応。
+データ保護
+- IndexedDBのDB名・バージョン・ストア名・キー構造は変更していません。
+- 棚データの自動削除・初期化・移行処理は追加していません。
+- 更新前にアプリの「データ入出力」からJSONバックアップを作成してください。
 
-【v6.3の変更】
-- MusicBrainz Release Group検索で非対応の inc=aliases を除去。
-- Release Groupの検索フィールド alias を使い、日本語別名でも作品を検索。
-- MusicBrainzのJSON応答をUTF-8として明示的にデコード。
-- 日本語検索語でMusicBrainzに一致した作品は、Apple側の英字タイトルだけに依存せず候補に追加し、日本語検索語を表示名として保持。
-- MusicBrainzのHTTP/通信エラーを検索ステータスに表示。
-- 棚読み込みエラーパネルにHTML標準のhidden属性を追加し、初期状態の案内文が誤表示されるのを防止。
-- IndexedDBのDB名・バージョン（4）・ストア・キー構造・保存データは変更していません。
+検索仕様
+- 「アーティスト名で検索」: アーティスト候補を検索 → 選択 → 作品一覧を表示。
+- 「作品名で検索」: Apple SearchとMusicBrainzの作品名・別名検索を統合。
+- 「すべて検索」: Apple SearchとMusicBrainzを横断して候補を統合。
+- 作品ジャケットは従来どおりCover Art Archiveを参照します。
 
-【バックアップについて】
-- JSONバックアップを定期的に書き出してください。
-- 「上書き復元」は検証後に一括置換します。書き込みに失敗した場合、IndexedDBトランザクションがロールバックされます。
-- 「追加・統合」は同名棚を統合し、同じ棚内の重複作品をスキップします。
-
-【既知の制約・検証状況】
-- Cover Art Archiveに候補画像がない作品、MusicBrainzと照合できない作品では候補画像を表示できない場合があります。
-- 検索・画像候補はApple Search API、MusicBrainz、Cover Art Archiveの提供状況に依存します。
-- JavaScript構文、検索クエリ生成、UTF-8 JSON解析、日本語タイトルの保持、英字Apple結果との照合を模擬データで検証しています。
-- 実際のMusicBrainz API通信およびiPhone/iPad Safari実機での検索・IndexedDB動作は未検証です。
-
-【更新時の注意】
-- 既存のGitHub Pages公開先にある5ファイルを上書きしてください。
-- ブラウザのサイトデータやIndexedDBを削除する必要はありません。
-- 念のため、更新前にJSONバックアップを推奨します。
+検証範囲
+- JavaScript構文チェック、HTML内のバージョン参照確認、ZIP整合性確認を実施。
+- MusicBrainz/Appleの実APIをiOS Safari上で操作する実機テストは未実施です。
