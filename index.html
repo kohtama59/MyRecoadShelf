@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Record Shelf v5.5.1</title>
+  <title>My Record Shelf v5.6</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="header-inner">
       <div class="brand-row">
         <div class="brand">
-          <h1>My Record Shelf <span class="version-badge">v5.5.1</span></h1>
+          <h1>My Record Shelf <span class="version-badge">v5.6</span></h1>
           <span class="subtitle">Local Music Collection</span>
         </div>
         <button id="menuModalBtn" class="menu-modal-btn" type="button" aria-label="メニューを開く">
@@ -23,6 +23,7 @@
         <div class="control-group">
           <label for="themeSelect">テーマ:</label>
           <select id="themeSelect">
+            <option value="system">システムに合わせる</option>
             <option value="dark">ダーク</option>
             <option value="light">ライト</option>
           </select>
@@ -51,6 +52,7 @@
         <div class="control-group">
           <label for="spThemeSelect">テーマ</label>
           <select id="spThemeSelect">
+            <option value="system">システムに合わせる</option>
             <option value="dark">ダーク</option>
             <option value="light">ライト</option>
           </select>
@@ -64,6 +66,7 @@
         <button id="spOpenServiceModalBtn" class="btn-secondary" type="button">再生先設定</button>
         <button id="spToggleSearchPanelBtn" class="btn-accent" type="button">検索を閉じる</button>
         <button id="spAddShelfBtn" class="btn-primary" type="button">＋ 新しい棚を追加</button>
+        <button id="spWallpaperBtn" class="btn-secondary" type="button">現在の棚の壁紙を設定</button>
         <button id="spOpenBackupModalBtn" class="btn-secondary" type="button">データ入出力・DB削除</button>
         <button id="spOpenPolicyModalBtn" class="btn-ghost" type="button">ポリシー確認</button>
       </div>
@@ -78,6 +81,12 @@
     <nav class="shelf-tabs-bar" aria-label="棚の切り替え">
       <div id="shelfTabs" class="shelf-tabs"></div>
       <div class="shelf-actions">
+        <button id="wallpaperBtn" class="btn-ghost" type="button" title="現在の棚の壁紙を設定">壁紙設定</button>
+        <input id="wallpaperFileInput" type="file" accept="image/*" hidden />
+        <select id="wallpaperModeSelect" class="wallpaper-mode-select" aria-label="壁紙の表示方法" title="壁紙の表示方法">
+          <option value="cover">フィット</option><option value="repeat">タイル</option>
+        </select>
+        <button id="clearWallpaperBtn" class="btn-ghost" type="button" title="現在の棚の壁紙を解除">壁紙解除</button>
         <button id="renameShelfBtn" class="btn-ghost" type="button" title="現在の棚の名前を変更">棚名変更</button>
         <button id="deleteShelfBtn" class="btn-ghost btn-danger" type="button" title="現在の棚を削除">棚を削除</button>
       </div>
@@ -145,7 +154,7 @@
     <div class="modal-backdrop"></div>
     <div class="modal-card modal-card-wide">
       <h2 id="consentModalTitle">ご利用前の確認（ローカルDB・著作権ポリシー）</h2>
-      <p class="modal-desc">My Record Shelf v5.5.1 をご利用いただくにあたり、以下の内容をご確認ください。</p>
+      <p class="modal-desc">My Record Shelf v5.6 をご利用いただくにあたり、以下の内容をご確認ください。</p>
 
       <div class="policy-box">
         <h3>1. データの保存について</h3>
@@ -383,5 +392,17 @@
 
   <script src="db.js"></script>
   <script src="app.js"></script>
+
+  <div id="coverPickerModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="coverPickerTitle">
+    <div class="modal-backdrop" id="closeCoverPickerBackdrop"></div>
+    <div class="modal-card modal-card-wide">
+      <h2 id="coverPickerTitle">ジャケット画像を選択</h2>
+      <p class="modal-desc">MusicBrainz / Cover Art Archiveで確認できた画像候補です。使いたい画像を選択してください。</p>
+      <div id="coverPickerStatus" class="status-text"></div>
+      <div id="coverPickerGrid" class="cover-picker-grid"></div>
+      <div class="modal-footer"><button id="closeCoverPickerBtn" class="btn-ghost" type="button">閉じる</button></div>
+    </div>
+  </div>
+
 </body>
 </html>

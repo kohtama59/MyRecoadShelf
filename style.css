@@ -1143,3 +1143,16 @@ button:disabled {
     min-width: 0;
   }
 }
+
+
+/* v5.6: shelf wallpaper and cover candidates */
+.shelf-body.has-wallpaper { padding: 18px 12px 24px; border-radius: 8px; background-color: rgba(20,18,16,.18); background-attachment: local; }
+.shelf-body.has-wallpaper .shelf-tier { background: rgba(20,18,16,.12); border-radius: 4px; }
+.wallpaper-mode-select { max-width: 105px; }
+.cover-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; max-height: 55vh; overflow: auto; }
+.cover-candidate { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 8px; border: 1px solid var(--border-card); border-radius: 8px; background: var(--bg-card); color: var(--text-main); cursor: pointer; }
+.cover-candidate:hover { border-color: var(--accent); }
+.cover-candidate img { width: 100%; aspect-ratio: 1; object-fit: contain; }
+.cover-candidate span { font-size: 12px; }
+.result-cover-choice { grid-column: 2 / 4; justify-self: start; font-size: 12px; padding: 5px 9px; }
+@media (max-width: 600px) { .wallpaper-mode-select { max-width: 100%; } }
