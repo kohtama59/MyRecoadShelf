@@ -1,4 +1,4 @@
-const APP_VERSION = "v6.7";
+const APP_VERSION = "v6.8";
 
 // 安全な localStorage ラッパー（プライベートモードや制限環境での例外防止）
 const memoryStorage = new Map();
@@ -35,6 +35,7 @@ const STORAGE_KEY_ACTIVE_SHELF = "record_shelf_active_shelf_v2";
 const STORAGE_KEY_THEME = "record_shelf_theme_v1";
 const STORAGE_KEY_SEARCH_OPEN = "record_shelf_search_open_v3";
 const STORAGE_KEY_WALLPAPER_OPEN = "record_shelf_wallpaper_open_v1";
+const STORAGE_KEY_SHELF_SETTINGS_OPEN = "record_shelf_settings_open_v1";
 
 const PRESET_SERVICES = [
   { id: "spotify", name: "Spotify", template: "https://open.spotify.com/search/{query}" },
@@ -80,6 +81,9 @@ const wallpaperFileInput = document.getElementById("wallpaperFileInput");
 const wallpaperModeSelect = document.getElementById("wallpaperModeSelect");
 const clearWallpaperBtn = document.getElementById("clearWallpaperBtn");
 const spWallpaperBtn = document.getElementById("spWallpaperBtn");
+const spShelfSettingsBtn = document.getElementById("spShelfSettingsBtn");
+const toggleShelfSettingsBtn = document.getElementById("toggleShelfSettingsBtn");
+const shelfSettingsPanel = document.getElementById("shelfSettingsPanel");
 const coverPickerModal = document.getElementById("coverPickerModal");
 const closeCoverPickerBackdrop = document.getElementById("closeCoverPickerBackdrop");
 const closeCoverPickerBtn = document.getElementById("closeCoverPickerBtn");
@@ -417,6 +421,13 @@ function applyWallpaperSettingsState(isOpen) {
   toggleWallpaperSettingsBtn.setAttribute("aria-expanded", String(isOpen));
 }
 
+// 棚設定パネルの開閉状態
+function applyShelfSettingsState(isOpen) {
+  shelfSettingsPanel.classList.toggle("collapsed", !isOpen);
+  toggleShelfSettingsBtn.textContent = isOpen ? "棚の設定を閉じる" : "＋ 棚の設定";
+  toggleShelfSettingsBtn.setAttribute("aria-expanded", String(isOpen));
+}
+
 // 棚の追加処理（PC・SP共通）
 async function createNewShelfFlow() {
   const name = prompt("新しい棚の名前を入力してください（例: 邦楽、アニソン、お気に入り）:");
@@ -604,21 +615,27 @@ async function bootApplication() {
     if (retryBootBtn) retryBootBtn.disabled = false;
   }
 
-  // iOS Safariはアドレスバーの表示/非表示や表示モード変更で
-  // visualViewport と window の resize 発火が異なることがあるため両方監視する。
+  // 高さだけ変わる visualViewport resize（アドレスバー・ソフトウェアキーボード等）では
+  // 棚全体を再描画しない。棚の実幅が変わった場合だけ列数を再計算して描画する。
   let resizeTimer;
+  let lastShelfLayoutWidth = Math.round(
+    shelfBody.getBoundingClientRect().width || document.documentElement.clientWidth || window.innerWidth || 360
+  );
   const refreshShelfLayout = () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      const nextWidth = Math.round(
+        shelfBody.getBoundingClientRect().width || document.documentElement.clientWidth || window.innerWidth || 360
+      );
+      if (Math.abs(nextWidth - lastShelfLayoutWidth) < 2) return;
+      lastShelfLayoutWidth = nextWidth;
       if (window.innerWidth > 768) closeSpMenuModal();
       renderShelf();
-    }, 120);
+    }, 140);
   };
   window.addEventListener("resize", refreshShelfLayout, { passive: true });
   window.addEventListener("orientationchange", refreshShelfLayout, { passive: true });
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", refreshShelfLayout, { passive: true });
-  }
+  // visualViewport.resize は高さ変化でも頻発するため、棚の再描画には使用しない。
   window.addEventListener("pageshow", refreshShelfLayout, { passive: true });
 }
 
@@ -676,6 +693,20 @@ async function init() {
   spWallpaperBtn.addEventListener("click", () => {
     closeSpMenuModal();
     onToggleWallpaperSettings(true);
+  });
+
+  const savedShelfSettingsOpen = safeStorageGet(STORAGE_KEY_SHELF_SETTINGS_OPEN);
+  const initialShelfSettingsOpen = savedShelfSettingsOpen === "true";
+  applyShelfSettingsState(initialShelfSettingsOpen);
+  const onToggleShelfSettings = (forceOpen = null) => {
+    const nextOpen = forceOpen === null ? shelfSettingsPanel.classList.contains("collapsed") : Boolean(forceOpen);
+    safeStorageSet(STORAGE_KEY_SHELF_SETTINGS_OPEN, String(nextOpen));
+    applyShelfSettingsState(nextOpen);
+  };
+  toggleShelfSettingsBtn.addEventListener("click", () => onToggleShelfSettings());
+  spShelfSettingsBtn.addEventListener("click", () => {
+    closeSpMenuModal();
+    onToggleShelfSettings(true);
   });
 
   const onToggleSearch = () => {
@@ -830,7 +861,10 @@ function applyShelfWallpaper() {
   document.body.style.backgroundRepeat = data && repeat ? "repeat, no-repeat" : "no-repeat, no-repeat";
   document.body.style.backgroundSize = data && repeat ? "auto, 100% 100%" : "contain, 100% 100%";
   document.body.style.backgroundPosition = "center center, center center";
-  document.body.style.backgroundAttachment = "fixed, fixed";
+  const isTouchViewport = window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches;
+  // 固定背景は一部のモバイルブラウザでスクロール時の再描画負荷になりやすいため、
+  // タッチ端末では通常スクロール背景にして描画を軽くする。
+  document.body.style.backgroundAttachment = isTouchViewport ? "scroll, scroll" : "fixed, fixed";
   document.body.classList.toggle("has-wallpaper", Boolean(data));
 
   wallpaperModeSelect.value = repeat ? "repeat" : "fit";
@@ -1018,6 +1052,8 @@ function createJacketCard(item) {
     img.className = "jacket-img";
     img.src = imgSrc;
     img.alt = item.title;
+    img.loading = "lazy";
+    img.decoding = "async";
     img.onload = () => {
       if (configuredAspect === "auto" && img.naturalWidth && img.naturalHeight) {
         const dynamicAspect = clampAspectRatio(img.naturalWidth, img.naturalHeight);

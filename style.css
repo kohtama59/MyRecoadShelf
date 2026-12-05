@@ -1254,3 +1254,47 @@ body.has-wallpaper .app-header { background: rgba(20,18,16,.80); }
     min-height: 34px;
   }
 }
+
+
+/* v6.8: 棚設定パネル */
+.shelf-settings-panel {
+  display: block;
+  margin: -4px 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07);
+}
+.shelf-settings-panel.collapsed { display: none; }
+.shelf-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.shelf-order-group,
+.shelf-management-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.shelf-settings-label {
+  color: var(--text-sub);
+  font-size: .84rem;
+  font-weight: 600;
+  margin-right: 2px;
+}
+.shelf-order-btn { min-height: 38px; }
+@media (max-width: 600px) {
+  .shelf-settings-row,
+  .shelf-order-group,
+  .shelf-management-group { width: 100%; }
+  .shelf-order-group > button,
+  .shelf-management-group > button { flex: 1 1 auto; }
+  .shelf-settings-label { flex-basis: 100%; }
+  /* モバイルでは半透明ヘッダーの背後ぼかしを避け、スクロール時の合成負荷を抑える */
+  .app-header { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}

@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Record Shelf v6.7</title>
-  <link rel="stylesheet" href="style.css?v=6.7" />
+  <title>My Record Shelf v6.8</title>
+  <link rel="stylesheet" href="style.css?v=6.8" />
 </head>
 <body>
   <header class="app-header">
     <div class="header-inner">
       <div class="brand-row">
         <div class="brand">
-          <h1>My Record Shelf <span class="version-badge">v6.7</span></h1>
+          <h1>My Record Shelf <span class="version-badge">v6.8</span></h1>
           <span class="subtitle">Local Music Collection</span>
         </div>
         <button id="menuModalBtn" class="menu-modal-btn" type="button" aria-label="メニューを開く">
@@ -67,6 +67,7 @@
         <button id="spToggleSearchPanelBtn" class="btn-accent" type="button">検索を閉じる</button>
         <button id="spAddShelfBtn" class="btn-primary" type="button">＋ 新しい棚を追加</button>
         <button id="spWallpaperBtn" class="btn-secondary" type="button">背景設定</button>
+        <button id="spShelfSettingsBtn" class="btn-secondary" type="button">棚の設定</button>
         <button id="spOpenBackupModalBtn" class="btn-secondary" type="button">データ入出力・DB削除</button>
         <button id="spOpenPolicyModalBtn" class="btn-ghost" type="button">ポリシー確認</button>
       </div>
@@ -81,13 +82,25 @@
     <nav class="shelf-tabs-bar" aria-label="棚の切り替え">
       <div id="shelfTabs" class="shelf-tabs"></div>
       <div class="shelf-actions">
-        <button id="moveShelfPrevBtn" class="btn-ghost shelf-order-btn" type="button" title="現在の棚を左へ移動">← 前へ</button>
-        <button id="moveShelfNextBtn" class="btn-ghost shelf-order-btn" type="button" title="現在の棚を右へ移動">次へ →</button>
         <button id="toggleWallpaperSettingsBtn" class="btn-ghost" type="button" aria-expanded="false" aria-controls="wallpaperSettingsPanel">＋ 背景設定</button>
-        <button id="renameShelfBtn" class="btn-ghost" type="button" title="現在の棚の名前を変更">棚名変更</button>
-        <button id="deleteShelfBtn" class="btn-ghost btn-danger" type="button" title="現在の棚を削除">棚を削除</button>
+        <button id="toggleShelfSettingsBtn" class="btn-ghost" type="button" aria-expanded="false" aria-controls="shelfSettingsPanel">＋ 棚の設定</button>
       </div>
     </nav>
+
+    <!-- 棚の設定（開閉可能） -->
+    <section id="shelfSettingsPanel" class="shelf-settings-panel collapsed" aria-label="棚の設定">
+      <div class="shelf-settings-row">
+        <div class="shelf-order-group" aria-label="棚の並び順">
+          <span class="shelf-settings-label">棚の並び順</span>
+          <button id="moveShelfPrevBtn" class="btn-ghost shelf-order-btn" type="button" title="現在の棚を左へ移動">← 左へ移動</button>
+          <button id="moveShelfNextBtn" class="btn-ghost shelf-order-btn" type="button" title="現在の棚を右へ移動">右へ移動 →</button>
+        </div>
+        <div class="shelf-management-group">
+          <button id="renameShelfBtn" class="btn-secondary" type="button" title="現在の棚の名前を変更">棚名を変更</button>
+          <button id="deleteShelfBtn" class="btn-ghost btn-danger" type="button" title="現在の棚を削除">棚を削除</button>
+        </div>
+      </div>
+    </section>
 
     <!-- 背景設定（開閉可能） -->
     <section id="wallpaperSettingsPanel" class="wallpaper-settings-panel collapsed" aria-label="背景設定">
@@ -168,7 +181,7 @@
     <div class="modal-backdrop"></div>
     <div class="modal-card modal-card-wide">
       <h2 id="consentModalTitle">ご利用前の確認（ローカルDB・著作権ポリシー）</h2>
-      <p class="modal-desc">My Record Shelf v6.7 をご利用いただくにあたり、以下の内容をご確認ください。</p>
+      <p class="modal-desc">My Record Shelf v6.8 をご利用いただくにあたり、以下の内容をご確認ください。</p>
 
       <div class="policy-box">
         <h3>1. データの保存について</h3>
@@ -417,6 +430,6 @@
 
   <!-- すべてのモーダル要素を構築してからアプリ本体を実行する -->
   <script src="db.js?v=6.7"></script>
-  <script src="app.js?v=6.7"></script>
+  <script src="app.js?v=6.8"></script>
 </body>
 </html>
